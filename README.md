@@ -8,7 +8,7 @@ El proyecto utiliza una arquitectura medallion:
 - **Silver:** normalizar, limpiar y validar los datos.
 - **Gold:** preparar tablas y métricas para análisis y visualizaciones.
 
-> **Estado actual:** están preparados el entorno, la exploración de la API y la configuración inicial de MinIO. La ingesta Bronze y las capas Silver y Gold todavía no están implementadas.
+> **Estado actual:** están preparados el entorno, la exploración de la API, la configuración inicial de MinIO y la notebook de ingesta Bronze. La carga Bronze todavía no se ejecutó contra la API ni MinIO; las capas Silver y Gold todavía no están implementadas.
 
 ## Alcance del proyecto
 
@@ -63,7 +63,9 @@ La notebook `00_preparar_estructura_minio.ipynb` puede crear marcadores de cero 
 │   └── config.example.conf
 ├── notebooks/
 │   ├── 00_exploracion_api.ipynb
-│   └── 00_preparar_estructura_minio.ipynb
+│   ├── 00_preparar_estructura_minio.ipynb
+│   ├── 01_ingesta_bronze.ipynb
+│   └── 02_analisis_bronze.ipynb
 ├── utils/
 │   └── __init__.py
 ├── .gitignore
@@ -116,9 +118,9 @@ En VS Code, seleccioná `.venv` como intérprete de Python y como kernel de las 
 
 La notebook de exploración también permite proporcionar el token mediante la variable de entorno `FOOTBALL_DATA_TOKEN`; opcionalmente, la URL base puede definirse con `FOOTBALL_DATA_BASE_URL`.
 
- La conexión a MinIO debe usar HTTPS cuando esté disponible; no transmitas credenciales por HTTP en redes no confiables.
+La conexión a MinIO debe usar HTTPS cuando esté disponible; no transmitas credenciales por HTTP en redes no confiables.
 
-La plantilla incluye parámetros de competición y temporada, además de una ventana de fechas de referencia. Los parámetros de ventana se utilizarán cuando se implemente la ingesta incremental.
+La plantilla incluye los parámetros de competición, temporada y ventana que utiliza la notebook Bronze para consultar partidos de forma incremental.
 
 ## Notebooks disponibles
 
@@ -130,12 +132,22 @@ Permite comprobar el acceso a la API y explorar competiciones, partidos, posicio
 
 Comprueba la configuración y el acceso al bucket, y puede crear marcadores para los prefijos iniciales del proyecto. No crea tablas Delta ni borra objetos.
 
+### `01_ingesta_bronze.ipynb`
+
+Implementa la carga inicial completa y el modo incremental de Champions League y Premier League para `season=2026` (2026-27). Conserva cada respuesta HTTP exitosa en `bronze/football_data/api_responses`, mantiene tablas Delta de estado actual para partidos y equipos mediante `MERGE`, y registra ejecuciones exitosas en `_state/ingestion_runs`.
+
+El modo incremental usa la ventana UTC configurada con `dias_atras` y `dias_adelante` para consultar partidos; actualiza equipos y guarda nuevas fotografías de posiciones y goleadores. La API no documenta un filtro de partidos por `lastUpdated`, así que cambios anteriores a esa ventana requieren una reconciliación periódica en modo full. La notebook tiene una etapa de previsualización que consulta la API sin escribir en MinIO y deja disponibles celdas separadas de Pandas para inspeccionar las respuestas JSON completas, partidos, equipos, posiciones y goleadores. La ejecución final reutiliza esas mismas respuestas sin volver a consultar. Solo se persiste al ejecutar la última celda con `CONFIRMAR_EJECUCION = True`, siempre que la configuración siga igual y la previsualización tenga menos de 60 minutos. Ejecutá las ingestas de a una: el almacenamiento S3-compatible configurado no coordina escritores concurrentes.
+
+### `02_analisis_bronze.ipynb`
+
+Incluye celdas independientes para mostrar el contenido Pandas de cada archivo Parquet activo encontrado en las tablas Bronze y celdas separadas para sus metadatos Delta y MinIO. La lista refleja el snapshot disponible al crear la notebook; si una ingesta cambia los archivos activos, hay que actualizar las rutas de esas celdas. La notebook es de solo lectura.
+
 ## Plan de trabajo
 
-1. Implementar la carga inicial Bronze de Champions League y Premier League.
-2. Definir y probar la estrategia de actualización diaria, evitando duplicados y conservando los cambios.
+1. Validar y ejecutar la carga inicial Bronze de Champions League y Premier League.
+2. Probar la estrategia de actualización diaria, evitando duplicados y conservando los cambios.
 3. Implementar transformaciones, controles de calidad y tablas Silver.
 4. Construir tablas Gold y análisis para responder las preguntas del trabajo integrador.
 5. Automatizar la ejecución periódica después de validar la ingesta manual.
 
-La lógica incremental deberá considerar los filtros que realmente admita la API. Si no es posible pedir directamente los registros modificados desde una fecha, se consultarán las ventanas o recursos necesarios y se compararán los IDs y campos de actualización antes de escribir en Delta.
+La API documenta filtros `dateFrom` y `dateTo` para las consultas de partidos, pero no un filtro de lista por `lastUpdated`. Por eso la ingesta diaria vuelve a consultar la ventana de fechas configurada, compara el contenido por ID y requiere reconciliaciones full periódicas para detectar cambios anteriores a esa ventana.
