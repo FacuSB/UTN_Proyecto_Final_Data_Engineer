@@ -1,0 +1,6 @@
+deltalake
+pandas
+pyarrow
+requests
+ipykernel
+minio
