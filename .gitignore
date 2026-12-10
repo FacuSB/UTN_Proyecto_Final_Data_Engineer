@@ -3,3 +3,4 @@ config/config.conf
 __pycache__/
 *.py[cod]
 .ipynb_checkpoints/
+.prefect/

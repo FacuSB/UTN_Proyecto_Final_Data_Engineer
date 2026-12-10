@@ -8,7 +8,7 @@ El proyecto utiliza una arquitectura medallion:
 - **Silver:** normalizar, limpiar y validar los datos.
 - **Gold:** preparar tablas y métricas para análisis y visualizaciones.
 
-> **Estado actual:** están preparados el entorno, la exploración de la API, la configuración inicial de MinIO y la notebook de ingesta Bronze. La carga Bronze todavía no se ejecutó contra la API ni MinIO; las capas Silver y Gold todavía no están implementadas.
+> **Estado actual:** el repositorio incluye notebooks de ingesta Bronze, carga Silver completa e incremental, exploración de ambas capas y un flow Prefect para ejecutar diariamente Bronze incremental seguido de Silver incremental. Gold todavía no está implementada.
 
 ## Alcance del proyecto
 
@@ -61,11 +61,15 @@ La notebook `00_preparar_estructura_minio.ipynb` puede crear marcadores de cero 
 │   └── __init__.py
 ├── config/
 │   └── config.example.conf
+├── flows/
+│   └── daily_pipeline.py
 ├── notebooks/
 │   ├── 00_exploracion_api.ipynb
 │   ├── 00_preparar_estructura_minio.ipynb
 │   ├── 01_ingesta_bronze.ipynb
-│   └── 02_analisis_bronze.ipynb
+│   ├── 02_carga_silver.ipynb
+│   ├── 02_carga_silver_incremental.ipynb
+│   └── Exploracion_silver.ipynb
 ├── utils/
 │   └── __init__.py
 ├── .gitignore
@@ -75,8 +79,9 @@ La notebook `00_preparar_estructura_minio.ipynb` puede crear marcadores de cero 
 
 - `api/`: paquete reservado para el cliente y las funciones de extracción.
 - `config/`: plantilla de configuración. El archivo local `config.conf` contiene credenciales y no debe versionarse.
+- `flows/`: flows Prefect para orquestar la ingesta y transformación.
 - `notebooks/`: exploraciones y tareas interactivas del proyecto.
-- `utils/`: paquete reservado para utilidades compartidas.
+- `utils/`: transformaciones compartidas de Silver.
 - `requirements.txt`: dependencias de Python.
 
 ## Requisitos
@@ -102,6 +107,7 @@ Dependencias incluidas:
 - `requests`: consultas HTTP a la API.
 - `minio`: acceso al servicio MinIO.
 - `ipykernel`: ejecución de notebooks con el entorno virtual.
+- `prefect` y `nbclient`: orquestación y ejecución automatizada de notebooks.
 
 En VS Code, seleccioná `.venv` como intérprete de Python y como kernel de las notebooks.
 
@@ -138,16 +144,66 @@ Implementa la carga inicial completa y el modo incremental de Champions League y
 
 El modo incremental usa la ventana UTC configurada con `dias_atras` y `dias_adelante` para consultar partidos; actualiza equipos y guarda nuevas fotografías de posiciones y goleadores. La API no documenta un filtro de partidos por `lastUpdated`, así que cambios anteriores a esa ventana requieren una reconciliación periódica en modo full. La notebook tiene una etapa de previsualización que consulta la API sin escribir en MinIO y deja disponibles celdas separadas de Pandas para inspeccionar las respuestas JSON completas, partidos, equipos, posiciones y goleadores. La ejecución final reutiliza esas mismas respuestas sin volver a consultar. Solo se persiste al ejecutar la última celda con `CONFIRMAR_EJECUCION = True`, siempre que la configuración siga igual y la previsualización tenga menos de 60 minutos. Ejecutá las ingestas de a una: el almacenamiento S3-compatible configurado no coordina escritores concurrentes.
 
+### `02_carga_silver.ipynb`, `02_carga_silver_incremental.ipynb` y `Exploracion_silver.ipynb`
+
+La primera notebook carga Silver completa; la segunda procesa cambios incrementales desde Bronze y guarda checkpoints. La notebook de exploración es de solo lectura. La primera corrida debe crear Silver y sus checkpoints antes de habilitar el flow diario.
+
+### Prefect: ejecución diaria Bronze → Silver
+
+El flow `flows/daily_pipeline.py` ejecuta Bronze incremental y, solo si termina correctamente, Silver incremental. Se programa todos los días a las **00:00 y 12:00**, hora de Argentina. La primera corrida completa de Bronze y la carga completa de Silver deben estar hechas antes: Silver necesita sus tablas y checkpoints iniciales. La ejecución automática configura los modos y confirmaciones; no cambies esas variables en las notebooks para usar Prefect.
+
+#### 1. Preparar el entorno
+
+Desde PowerShell, en la raíz del repositorio, instalá las dependencias (solo hace falta repetirlo si cambia `requirements.txt`):
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+Comprobá que `config/config.conf` tenga el token de football-data.org y los datos de MinIO. No imprimas ni compartas sus credenciales.
+
+#### 2. Ejecutar una corrida manual de prueba
+
+Con las cargas completas iniciales ya listas, ejecutá:
+
+```powershell
+$env:PREFECT_API_URL = "http://127.0.0.1:4200/api"
+.\.venv\Scripts\python.exe -m flows.daily_pipeline
+```
+
+Esta ejecución **realiza llamadas a la API y escribe en MinIO**. Revisá que Bronze y Silver terminen en estado `Completed` en la salida o en el dashboard antes de activar el horario.
+
+#### 3. Activar la programación
+
+Usá dos terminales de PowerShell, ambas abiertas desde la raíz del repositorio:
+
+**Terminal 1: servidor local**
+
+```powershell
+.\.venv\Scripts\prefect.exe server start --host 127.0.0.1
+```
+
+Si el puerto `4200` ya está ocupado y `http://127.0.0.1:4200` abre el dashboard de Prefect, reutilizá ese servidor; no inicies otro.
+
+**Terminal 2: servicio que registra y atiende el horario**
+
+```powershell
+$env:PREFECT_API_URL = "http://127.0.0.1:4200/api"
+.\.venv\Scripts\python.exe -m flows.daily_pipeline --serve
+```
+
+Dejá ambos servicios funcionando. El dashboard local es `http://127.0.0.1:4200`; allí podés comprobar que el deployment `football-daily-pipeline` esté activo y revisar cada corrida. No inicies dos procesos `--serve` para el mismo deployment.
+
+La computadora debe permanecer encendida y sin suspenderse. Después de reiniciar Windows, iniciá nuevamente el servidor y el proceso `--serve`. Evitá ejecutar otra ingesta al mismo tiempo: el almacenamiento S3-compatible configurado no coordina escritores concurrentes.
+
 ### `02_analisis_bronze.ipynb`
 
 Incluye celdas independientes para mostrar el contenido Pandas de cada archivo Parquet activo encontrado en las tablas Bronze y celdas separadas para sus metadatos Delta y MinIO. La lista refleja el snapshot disponible al crear la notebook; si una ingesta cambia los archivos activos, hay que actualizar las rutas de esas celdas. La notebook es de solo lectura.
 
 ## Plan de trabajo
 
-1. Validar y ejecutar la carga inicial Bronze de Champions League y Premier League.
-2. Probar la estrategia de actualización diaria, evitando duplicados y conservando los cambios.
-3. Implementar transformaciones, controles de calidad y tablas Silver.
-4. Construir tablas Gold y análisis para responder las preguntas del trabajo integrador.
-5. Automatizar la ejecución periódica después de validar la ingesta manual.
+1. Confirmar la carga inicial full de Bronze y establecer Silver con sus checkpoints.
+2. Monitorear las corridas incrementales de Prefect y planificar reconciliaciones full periódicas.
+3. Construir tablas Gold y análisis para responder las preguntas del trabajo integrador.
 
 La API documenta filtros `dateFrom` y `dateTo` para las consultas de partidos, pero no un filtro de lista por `lastUpdated`. Por eso la ingesta diaria vuelve a consultar la ventana de fechas configurada, compara el contenido por ID y requiere reconciliaciones full periódicas para detectar cambios anteriores a esa ventana.
