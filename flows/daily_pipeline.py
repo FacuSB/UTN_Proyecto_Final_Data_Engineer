@@ -1,11 +1,13 @@
 import argparse
 import os
+import uuid
 from pathlib import Path
 from unittest.mock import patch
 
 import nbformat
 from nbclient import NotebookClient
 from prefect import flow, task
+from prefect.runtime import flow_run
 from prefect.schedules import Cron
 
 
@@ -50,15 +52,26 @@ def load_silver_incremental():
     print("Carga Silver finalizada correctamente.")
 
 
+@task(name="carga-gold-incremental")
+def load_gold_incremental(run_id):
+    print("Ejecutando carga incremental de Gold.")
+    execute_notebook(
+        "03_carga_gold_incremental.ipynb",
+        {"GOLD_CONFIRM": "true", "GOLD_RUN_ID": str(run_id)},
+    )
+    print("Carga Gold finalizada correctamente.")
+
+
 @flow(name="football-daily-pipeline", log_prints=True)
 def daily_pipeline():
     ingest_bronze_incremental()
     load_silver_incremental()
+    load_gold_incremental(str(flow_run.id or uuid.uuid4().hex))
 
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Ejecuta o sirve el pipeline diario de Bronze a Silver."
+        description="Ejecuta o sirve el pipeline diario de Bronze a Gold."
     )
     parser.add_argument(
         "--serve",
