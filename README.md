@@ -1,6 +1,6 @@
 # Proyecto Integrador: análisis de fútbol
 
-Proyecto académico para construir un pipeline de datos de fútbol con información de [football-data.org](https://www.football-data.org/), Delta Lake y MinIO. El alcance inicial se centra en la temporada 2026-27 de la UEFA Champions League y la Premier League.
+Proyecto académico para construir un pipeline de datos de fútbol con información de [football-data.org](https://www.football-data.org/), Delta Lake y Cloudflare R2. El alcance inicial se centra en la temporada 2026-27 de la UEFA Champions League y la Premier League.
 
 El proyecto utiliza una arquitectura medallion:
 
@@ -19,7 +19,7 @@ El diseño previsto contempla:
 1. Una carga inicial completa de los datos disponibles para la temporada 2026-27 de Champions League y Premier League.
 2. Consultas posteriores para detectar partidos nuevos o actualizados y mantener los datos al día.
 3. La conservación de la respuesta de origen en Bronze y su transformación en Silver y Gold.
-4. La escritura de tablas Delta en el bucket de MinIO.
+4. La escritura de tablas Delta en el bucket de Cloudflare R2.
 
 En football-data.org, `season=2026` identifica la temporada que comienza en 2026, es decir, 2026-27. La ingesta debe conservar los estados devueltos por la API; según el momento de la consulta, pueden incluir partidos jugados, pendientes o reprogramados.
 
@@ -37,11 +37,11 @@ Los recursos y campos finales dependerán de la respuesta efectiva de la API. Cu
 
 ## Almacenamiento
 
-Los datos y las tablas del proyecto se alojarán en un bucket de MinIO, bajo el prefijo raíz `Facundo Blanco/`. La organización lógica prevista es:
+Los datos y las tablas del proyecto se alojan en un bucket de Cloudflare R2, bajo el prefijo definido en `root_prefix`. También funciona con otro servicio compatible con S3, como MinIO. La organización lógica prevista es:
 
 ```text
 <bucket>/
-└── Facundo Blanco/
+└── proyecto_final/
     ├── bronze/
     │   └── football_data/
     ├── silver/
@@ -51,7 +51,15 @@ Los datos y las tablas del proyecto se alojarán en un bucket de MinIO, bajo el 
 
 Los nombres anteriores son prefijos de objetos, no directorios locales. Las tablas Delta se crearán cuando se escriban datos: cada tabla tendrá su log transaccional `_delta_log` y sus archivos de datos. No es necesario crear tablas Delta vacías solo para representar las capas.
 
-La notebook `00_preparar_estructura_minio.ipynb` puede crear marcadores de cero bytes para que los prefijos vacíos sean visibles en algunos exploradores de MinIO. Es una operación distinta de crear una tabla Delta; no elimina objetos existentes.
+La notebook `00_preparar_estructura_minio.ipynb` puede crear marcadores de cero bytes para que los prefijos vacíos sean visibles en el explorador del bucket. Es una operación distinta de crear una tabla Delta; no elimina objetos existentes.
+
+## Arquitectura
+
+![Arquitectura del pipeline: la API alimenta Bronze, los cambios pasan a Silver y los controles de calidad deciden si se publica Gold](docs/arquitectura.svg)
+
+El diagrama se puede editar abriendo [docs/arquitectura.drawio](docs/arquitectura.drawio) en [diagrams.net](https://app.diagrams.net/).
+
+El entorno local con Docker Compose está en la rama `docker-compose`.
 
 ## Estructura del repositorio
 
@@ -63,8 +71,12 @@ La notebook `00_preparar_estructura_minio.ipynb` puede crear marcadores de cero 
 │   └── models.py
 ├── config/
 │   └── config.example.conf
+├── docs/
+│   ├── arquitectura.drawio
+│   └── arquitectura.svg
 ├── flows/
-│   └── daily_pipeline.py
+│   ├── daily_pipeline.py
+│   └── deploy_cloud.py
 ├── notebooks/
 │   ├── 00_exploracion_api.ipynb
 │   ├── 00_preparar_estructura_minio.ipynb
@@ -77,11 +89,14 @@ La notebook `00_preparar_estructura_minio.ipynb` puede crear marcadores de cero 
 │   └── Exploracion_gold.ipynb
 ├── utils/
 │   ├── __init__.py
+│   ├── conexion.py
 │   ├── gold.py
 │   ├── silver.py
 │   └── silver_snapshots.py
 ├── tests/
+│   ├── test_conexion.py
 │   ├── test_daily_pipeline.py
+│   ├── test_deploy_cloud.py
 │   ├── test_gold_api_contract.py
 │   ├── test_gold_base.py
 │   ├── test_gold_official.py
@@ -97,8 +112,8 @@ La notebook `00_preparar_estructura_minio.ipynb` puede crear marcadores de cero 
 - `config/`: plantilla de configuración. El archivo local `config.conf` contiene credenciales y no debe versionarse.
 - `flows/`: flows Prefect para orquestar la ingesta y transformación.
 - `notebooks/`: exploraciones y tareas interactivas del proyecto.
-- `utils/`: transformaciones compartidas de Silver y Gold.
-- `tests/`: suite de 39 tests unitarios (`.\.venv\Scripts\python.exe -m unittest discover -s tests -v`).
+- `utils/`: conexión al data lake y transformaciones compartidas de Silver y Gold.
+- `tests/`: suite de 52 tests unitarios (`.\.venv\Scripts\python.exe -m unittest discover -s tests -v`).
 - `DOCUMENTACION_PROYECTO.md`: documentación integral de arquitectura, capas, DQ, Prefect y consumo.
 - `requirements.txt`: dependencias de Python.
 
@@ -106,7 +121,7 @@ La notebook `00_preparar_estructura_minio.ipynb` puede crear marcadores de cero 
 
 - Windows y Python 3.13.x (versión utilizada durante la preparación del entorno).
 - Una cuenta y un token de football-data.org con acceso a las competiciones que se quieran consultar.
-- Un bucket de MinIO y credenciales con permisos de lectura y escritura.
+- Un bucket de Cloudflare R2 y credenciales con permisos de lectura y escritura.
 
 ## Preparar el entorno en Windows
 
@@ -123,7 +138,7 @@ Dependencias incluidas:
 - `deltalake`: lectura y escritura de tablas Delta.
 - `pandas` y `pyarrow`: manipulación e intercambio de datos tabulares.
 - `requests`: consultas HTTP a la API.
-- `minio`: acceso al servicio MinIO.
+- `minio`: cliente S3 para comprobar el bucket y crear prefijos; funciona con R2.
 - `ipykernel`: ejecución de notebooks con el entorno virtual.
 - `prefect` y `nbclient`: orquestación y ejecución automatizada de notebooks.
 - `pydantic`: modelos tipados del contrato de lectura de Gold.
@@ -138,12 +153,14 @@ En VS Code, seleccioná `.venv` como intérprete de Python y como kernel de las 
    Copy-Item config\config.example.conf config\config.conf
    ```
 
-2. Completar en `config\config.conf` el token de football-data.org y los datos de conexión de MinIO.
+2. Completar en `config\config.conf` el token de football-data.org y, en la sección `[minio]`, los datos de conexión de R2.
 3. Mantener el archivo `config.conf` fuera de Git. Está incluido en `.gitignore`.
 
 La notebook de exploración también permite proporcionar el token mediante la variable de entorno `FOOTBALL_DATA_TOKEN`; opcionalmente, la URL base puede definirse con `FOOTBALL_DATA_BASE_URL`.
 
-La conexión a MinIO debe usar HTTPS cuando esté disponible; no transmitas credenciales por HTTP en redes no confiables.
+Todas las notebooks obtienen la conexión desde `utils/conexion.py`, que valida el archivo y no muestra credenciales.
+
+La conexión debe usar HTTPS cuando esté disponible; no transmitas credenciales por HTTP en redes no confiables.
 
 La plantilla incluye los parámetros de competición, temporada y ventana que utiliza la notebook Bronze para consultar partidos de forma incremental. `scorers_limit` define el límite explícito de goleadores solicitado (por defecto, 20); ese valor fue aceptado para CL y PL, aunque el máximo del plan no está determinado.
 
@@ -161,7 +178,7 @@ Comprueba la configuración y el acceso al bucket, y puede crear marcadores para
 
 Implementa la carga inicial completa y el modo incremental de Champions League y Premier League para `season=2026` (2026-27). Conserva cada respuesta HTTP exitosa en `bronze/football_data/api_responses`, mantiene tablas Delta de estado actual para partidos y equipos mediante `MERGE`, y registra ejecuciones exitosas en `_state/ingestion_runs`. El endpoint de goleadores recibe el `limit` definido por `pipeline.scorers_limit` y la notebook falla explícitamente si la API devuelve un límite aplicado distinto.
 
-El modo incremental usa la ventana UTC configurada con `dias_atras` y `dias_adelante` para consultar partidos; actualiza equipos y guarda nuevas fotografías de posiciones y goleadores. La API no documenta un filtro de partidos por `lastUpdated`, así que cambios anteriores a esa ventana requieren una reconciliación periódica en modo full. La notebook tiene una etapa de previsualización que consulta la API sin escribir en MinIO y deja disponibles celdas separadas de Pandas para inspeccionar las respuestas JSON completas, partidos, equipos, posiciones y goleadores. La ejecución final reutiliza esas mismas respuestas sin volver a consultar. Solo se persiste al ejecutar la última celda con `CONFIRMAR_EJECUCION = True`, siempre que la configuración siga igual y la previsualización tenga menos de 60 minutos. Ejecutá las ingestas de a una: el almacenamiento S3-compatible configurado no coordina escritores concurrentes.
+El modo incremental usa la ventana UTC configurada con `dias_atras` y `dias_adelante` para consultar partidos; actualiza equipos y guarda nuevas fotografías de posiciones y goleadores. La API no documenta un filtro de partidos por `lastUpdated`, así que cambios anteriores a esa ventana requieren una reconciliación periódica en modo full. La notebook tiene una etapa de previsualización que consulta la API sin escribir en el data lake y deja disponibles celdas separadas de Pandas para inspeccionar las respuestas JSON completas, partidos, equipos, posiciones y goleadores. La ejecución final reutiliza esas mismas respuestas sin volver a consultar. Solo se persiste al ejecutar la última celda con `CONFIRMAR_EJECUCION = True`, siempre que la configuración siga igual y la previsualización tenga menos de 60 minutos. Ejecutá las ingestas de a una: el almacenamiento S3-compatible configurado no coordina escritores concurrentes.
 
 ### `02_carga_silver.ipynb`, `02_carga_silver_incremental.ipynb` y `Exploracion_silver.ipynb`
 
@@ -181,9 +198,9 @@ Cada corrida genera DQ y frescura, incluso cuando no cambió la versión Delta d
 
 `api/gold_repository.py` expone lecturas tipadas para competiciones, equipos, partidos, estadísticas calculadas, posiciones oficiales, goleadores y frescura. Los métodos corresponden a `/competitions`, `/teams`, `/teams/{id}`, `/matches`, `/matches/{id}`, `/competitions/{code}/team-stats`, `/competitions/{code}/standings`, `/competitions/{code}/scorers` y `/meta/freshness`. No inicia un servidor ni realiza escrituras. Cada método proyecta columnas explícitas de `gold/football_data`; las respuestas incluyen `source` y `data_as_of` y omiten hashes, `raw_*`, `ingested_at_utc`, IDs de corrida, versiones Delta y credenciales. `as_of` selecciona snapshots oficiales según `first_seen_utc`; los parámetros de fecha se interpretan y devuelven en UTC. El caché local de hasta 12 proyecciones se invalida al cambiar las versiones de tablas registradas en `pipeline_freshness`.
 
-Para separar el acceso de serving de las credenciales de escritura, configurar `[gold_api_readonly]` en `config/config.conf` con una clave MinIO independiente. Crear previamente esa identidad con política de solo lectura restringida al prefijo `gold/`; el código del repositorio solo forma rutas dentro de `gold/football_data`, pero la restricción efectiva depende de la política MinIO. El endpoint, bucket y `root_prefix` se leen de `[minio]`; las claves de escritura de esa sección no se usan por el repositorio. Los contratos públicos están en `api/models.py`. El servicio HTTP y sus rutas quedan fuera de esta fase.
+Para separar el acceso de serving de las credenciales de escritura, configurar `[gold_api_readonly]` en `config/config.conf` con una clave independiente. Crear previamente esa identidad con política de solo lectura (en R2 el permiso abarca el bucket completo; en MinIO se puede limitar a `gold/`); el código del repositorio solo forma rutas dentro de `gold/football_data`, pero la restricción efectiva depende de los permisos de esa clave. El endpoint, bucket y `root_prefix` se leen de `[minio]`; las claves de escritura de esa sección no se usan por el repositorio. Los contratos públicos están en `api/models.py`. El servicio HTTP y sus rutas quedan fuera de esta fase.
 
-Uso directo del repositorio, una vez configurado MinIO y publicada la carga Gold inicial:
+Uso directo del repositorio, una vez configurada la conexión y publicada la carga Gold inicial:
 
 ```python
 from api.gold_repository import GoldRepository
@@ -205,7 +222,7 @@ Desde PowerShell, en la raíz del repositorio, instalá las dependencias (solo h
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Comprobá que `config/config.conf` tenga el token de football-data.org y los datos de MinIO. No imprimas ni compartas sus credenciales.
+Comprobá que `config/config.conf` tenga el token de football-data.org y los datos de conexión del data lake. No imprimas ni compartas sus credenciales.
 
 #### 2. Ejecutar una corrida manual de prueba
 
@@ -216,7 +233,7 @@ $env:PREFECT_API_URL = "http://127.0.0.1:4200/api"
 .\.venv\Scripts\python.exe -m flows.daily_pipeline
 ```
 
-Esta ejecución **realiza llamadas a la API y escribe en MinIO**. Revisá que Bronze y Silver terminen en estado `Completed` en la salida o en el dashboard antes de activar el horario.
+Esta ejecución **realiza llamadas a la API y escribe en el data lake**. Revisá que Bronze y Silver terminen en estado `Completed` en la salida o en el dashboard antes de activar el horario.
 
 #### 3. Activar la programación
 
@@ -241,9 +258,92 @@ Dejá ambos servicios funcionando. El dashboard local es `http://127.0.0.1:4200`
 
 La computadora debe permanecer encendida y sin suspenderse. Después de reiniciar Windows, iniciá nuevamente el servidor y el proceso `--serve`. Evitá ejecutar otra ingesta al mismo tiempo: el almacenamiento S3-compatible configurado no coordina escritores concurrentes.
 
+#### 4. Ejecutar en la nube con Cloudflare R2 y Prefect Cloud
+
+Con esta opción la computadora puede estar apagada: Prefect Cloud descarga el código de la rama principal de GitHub y lo ejecuta en un work pool administrado.
+
+1. En Cloudflare R2, crear un bucket privado y un token de lectura y escritura limitado a ese bucket. Completar `[minio]` en `config/config.conf` con `endpoint_url = https://<ACCOUNT_ID>.r2.cloudflarestorage.com` y `secure = true`. La sección conserva el nombre `minio` por compatibilidad.
+2. Si el bucket está vacío, ejecutar una vez las cargas completas: `01_ingesta_bronze.ipynb`, `02_carga_silver.ipynb` y `03_carga_gold.ipynb`. El flow solo hace cargas incrementales.
+3. Subir los cambios a `main` en GitHub.
+4. Detener cualquier proceso `--serve` local y desactivar su deployment. Dos ejecuciones simultáneas pueden dañar las tablas Delta.
+5. Desde PowerShell, en la raíz del repositorio:
+
+```powershell
+Remove-Item Env:PREFECT_API_URL -ErrorAction SilentlyContinue
+.\.venv\Scripts\prefect.exe cloud login
+.\.venv\Scripts\prefect.exe work-pool create football-managed --type prefect:managed
+.\.venv\Scripts\python.exe -m flows.deploy_cloud --guardar-config
+.\.venv\Scripts\python.exe -m flows.deploy_cloud --desplegar
+.\.venv\Scripts\prefect.exe deployment run "football-daily-pipeline/football-daily-pipeline"
+```
+
+`--guardar-config` envía `config.conf` a un bloque Secret de Prefect Cloud, sin la sección `[gold_api_readonly]`. Hay que repetirlo cada vez que cambie la configuración. `--desplegar` deja el horario pausado.
+
+6. Revisar en Prefect Cloud que la corrida termine en `Completed` y cuánto duró. Recién entonces activar el horario de 00:00 y 12:00 de Argentina:
+
+```powershell
+.\.venv\Scripts\python.exe -m flows.deploy_cloud --activar
+```
+
+El plan gratuito incluye 500 minutos por mes: con dos corridas diarias, cada una puede durar unos 8 minutos. Al actualizar Prefect, cambiar juntas la versión de `requirements.txt` y la de `IMAGE` en `flows/deploy_cloud.py`.
+
 ### `02_analisis_bronze.ipynb`
 
 Incluye celdas independientes para mostrar el contenido Pandas de cada archivo Parquet activo encontrado en las tablas Bronze y celdas separadas para sus metadatos Delta y MinIO. La lista refleja el snapshot disponible al crear la notebook; si una ingesta cambia los archivos activos, hay que actualizar las rutas de esas celdas. La notebook es de solo lectura.
+
+## Decisiones de diseño
+
+### ¿Por qué Bronze consulta una ventana de fechas?
+
+La API informa `lastUpdated` en cada partido, pero no documenta un filtro para pedir solo los modificados. Por eso la carga incremental vuelve a consultar los partidos desde 3 días atrás hasta 60 días adelante.
+
+**Costo:** un cambio en un partido anterior a esa ventana no se detecta hasta la próxima carga completa.
+
+### ¿Por qué watermarks y versiones Delta?
+
+Silver necesita saber qué parte de Bronze ya procesó. Cada checkpoint guarda dos datos:
+
+- **La versión Delta de la tabla.** Si no cambió, no se lee ninguna fila.
+- **El watermark**, que es la última fecha de ingesta procesada. Si la versión cambió, se lee solo desde ahí.
+
+La comparación es `>=` y no `>`, para no perder registros que compartan la misma marca de tiempo. Releer algunos no genera duplicados, porque `MERGE` trabaja por clave. El checkpoint se guarda después de escribir la tabla: si la carga se corta en el medio, la próxima corrida retoma desde el último punto confirmado.
+
+### ¿Por qué un hash SHA-256?
+
+El hash resume el contenido de cada registro en un valor corto que cambia si cambia cualquier campo. Se usa de tres formas:
+
+| Dónde | Para qué |
+|---|---|
+| Partidos y equipos | `MERGE` reescribe la fila solo si su hash es distinto |
+| Posiciones y goleadores | Identifica cada snapshot: si el contenido se repite, solo se actualiza `last_seen_utc` |
+| Respuestas de la API | Permite comprobar que el JSON guardado es el que se recibió |
+
+En partidos y equipos, el JSON se ordena por clave antes de calcular el hash. Así, un cambio en el orden de los campos no se confunde con un cambio en los datos. No se usa `lastUpdated` para esto porque depende de que la fuente lo actualice siempre.
+
+### ¿Qué pasa cuando falla un control de calidad?
+
+Gold se construye en memoria y se controla **antes** de publicarse. Cada control termina en `OK`, `WARN` o `FAIL`.
+
+| Control | Resultado si no se cumple |
+|---|---|
+| Integridad de claves, estadísticas, posiciones y goleadores | `FAIL` |
+| Cantidad de equipos y partidos esperados | `WARN` (configurable) |
+| Antigüedad de los datos | `WARN` a las 14 horas, `FAIL` a las 26 |
+| Diferencia entre las posiciones calculadas y las oficiales | `WARN` la primera vez, `FAIL` si se repite en dos corridas seguidas |
+
+Un `WARN` queda registrado y no detiene nada. Con un `FAIL`:
+
+1. El detalle se guarda en `dq_results`.
+2. Los snapshots oficiales válidos se conservan, para no perder historial.
+3. **No se actualizan** las dimensiones, los partidos, las estadísticas ni las tablas `latest`: los consumidores siguen viendo la última versión correcta.
+4. Los checkpoints de Gold no avanzan y `pipeline_freshness` mantiene la fecha de la última corrida exitosa.
+5. La corrida termina con error en Prefect.
+
+La diferencia con las posiciones oficiales se tolera una vez porque la API puede publicar un resultado antes de actualizar la tabla.
+
+### ¿Por qué un solo escritor a la vez?
+
+La configuración de Delta Lake que se usa aquí no coordina escrituras simultáneas. El deployment limita la ejecución a una corrida por vez, y no hay que tener dos entornos escribiendo en el mismo bucket.
 
 ## Plan de trabajo
 

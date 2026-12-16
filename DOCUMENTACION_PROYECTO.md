@@ -6,7 +6,7 @@ Este proyecto implementa un pipeline de ingeniería de datos de punta a punta pa
 
 El stack tecnológico principal está compuesto por:
 - **Fuente de datos:** API REST v4 de [football-data.org](https://www.football-data.org/).
-- **Almacenamiento y formato de tablas:** MinIO (almacenamiento compatible con S3) + **Delta Lake** (`deltalake` / PyArrow / DataFusion).
+- **Almacenamiento y formato de tablas:** Cloudflare R2 (almacenamiento compatible con S3) + **Delta Lake** (`deltalake` / PyArrow / DataFusion).
 - **Transformación y análisis:** Python 3.13, `pandas`, `pyarrow`.
 - **Orquestación:** **Prefect** + `nbclient` / `nbformat` para ejecutar notebooks parametrizadas.
 - **Contratos de lectura:** **Pydantic v2** y un repositorio de solo lectura (`GoldRepository`).
@@ -14,9 +14,9 @@ El stack tecnológico principal está compuesto por:
 
 ---
 
-## 2. Arquitectura Medallion y organización en MinIO
+## 2. Arquitectura Medallion y organización en el data lake
 
-Todas las tablas se almacenan como tablas **Delta Lake** dentro del bucket configurado en `config/config.conf`, bajo el prefijo raíz (`root_prefix`, por ejemplo `Facundo Blanco/`):
+Todas las tablas se almacenan como tablas **Delta Lake** dentro del bucket configurado en `config/config.conf`, bajo el prefijo raíz (`root_prefix`, por ejemplo `proyecto_final/`):
 
 ```text
 <bucket>/<root_prefix>/
@@ -52,7 +52,7 @@ Todas las tablas se almacenan como tablas **Delta Lake** dentro del bucket confi
     └── gold_ingestion_state     # Checkpoints incrementales de Gold
 ```
 
-> **Nota sobre concurrencia:** La configuración de Delta sobre MinIO utiliza `AWS_S3_ALLOW_UNSAFE_RENAME=true`, lo que no coordina escritores concurrentes. Por eso las ingestas y cargas deben ejecutarse de a una por vez.
+> **Nota sobre concurrencia:** La configuración de Delta utiliza `AWS_S3_ALLOW_UNSAFE_RENAME=true`, lo que no coordina escritores concurrentes. Por eso las ingestas y cargas deben ejecutarse de a una por vez.
 
 ---
 
@@ -67,10 +67,11 @@ ProyectoFinal/
 │   ├── config.example.conf      # Plantilla de configuración (versionada)
 │   └── config.conf              # Configuración real con credenciales (excluida de Git)
 ├── flows/
-│   └── daily_pipeline.py        # Flow Prefect: Bronze incremental -> Silver incremental -> Gold incremental
+│   ├── daily_pipeline.py        # Flow Prefect: Bronze incremental -> Silver incremental -> Gold incremental
+│   └── deploy_cloud.py          # Despliegue en Prefect Cloud (work pool administrado)
 ├── notebooks/
 │   ├── 00_exploracion_api.ipynb             # Pruebas manuales de endpoints y límites de la API
-│   ├── 00_preparar_estructura_minio.ipynb   # Creación de prefijos iniciales en el bucket MinIO
+│   ├── 00_preparar_estructura_minio.ipynb   # Creación de prefijos iniciales en el bucket R2
 │   ├── 01_ingesta_bronze.ipynb              # Ingesta full e incremental hacia Bronze
 │   ├── 02_carga_silver.ipynb                # Carga completa inicial de Silver + checkpoints
 │   ├── 02_carga_silver_incremental.ipynb    # Carga incremental de Silver usando watermarks y MERGE
@@ -87,6 +88,7 @@ ProyectoFinal/
 │   ├── test_gold_quality.py         # Tests de reglas DQ (frescura, volumen, mismatch consecutivo)
 │   └── test_silver_snapshots.py     # Tests de normalización e idempotencia de snapshots Silver
 ├── utils/
+│   ├── conexion.py                  # Conexión validada al data lake (Cloudflare R2)
 │   ├── silver.py                    # Transformaciones compartidas de teams y matches para Silver
 │   ├── silver_snapshots.py          # Normalización y MERGE de snapshots de standings y scorers
 │   └── gold.py                      # Transformaciones Gold, stats, snapshots, conciliación, DQ y frescura
@@ -100,7 +102,7 @@ ProyectoFinal/
 
 La configuración se divide en 5 secciones (ver plantilla en `config/config.example.conf`):
 1. `[football_data]`: `token` de la API y `base_url` (`https://api.football-data.org/v4`).
-2. `[minio]`: `endpoint_url`, `bucket`, `root_prefix`, `access_key`, `secret_key`, `secure`.
+2. `[minio]` (Cloudflare R2 o MinIO): `endpoint_url`, `bucket`, `root_prefix`, `access_key`, `secret_key`, `secure`.
 3. `[pipeline]`:
    - `competitions = CL,PL`
    - `season = 2026`
@@ -111,7 +113,7 @@ La configuración se divide en 5 secciones (ver plantilla en `config/config.exam
    - `mismatch_fail_after_runs = 2`
    - `volume_check_severity = WARN`
    - Volúmenes esperados (`expected_pl_teams = 20`, `expected_pl_league_matches = 380`, `expected_cl_teams = 36`, `expected_cl_league_matches = 144`).
-5. `[gold_api_readonly]`: credenciales MinIO separadas con política de solo lectura restringida al prefijo `gold/` para el repositorio de consumo.
+5. `[gold_api_readonly]`: credenciales separadas de solo lectura (en R2 abarcan el bucket completo; en MinIO se pueden limitar a `gold/`) para el repositorio de consumo.
 
 ---
 
@@ -127,7 +129,7 @@ La configuración se divide en 5 secciones (ver plantilla en `config/config.exam
   - `bronze/football_data/api_responses`: guarda cada respuesta HTTP exitosa completa.
   - `bronze/football_data/teams_current` y `matches_current`: tablas de estado actual actualizadas por `MERGE` usando `(competition_code, season, entity_id)`.
   - `_state/ingestion_runs`: auditoría de cada ejecución exitosa.
-- **Seguridad:** Tiene una etapa de previsualización que consulta la API sin escribir en MinIO; solo persiste cuando `CONFIRMAR_EJECUCION` / `BRONZE_CONFIRM=true` está activo.
+- **Seguridad:** Tiene una etapa de previsualización que consulta la API sin escribir en el data lake; solo persiste cuando `CONFIRMAR_EJECUCION` / `BRONZE_CONFIRM=true` está activo.
 
 ### 5.2. Capa Silver (`02_carga_silver.ipynb` y `02_carga_silver_incremental.ipynb`)
 
@@ -199,7 +201,11 @@ Si una etapa falla, las siguientes no se ejecutan. Está configurado con un cron
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
-Cubre 39 casos de prueba sobre: snapshots Silver, modelo base Gold, estadísticas calculadas, snapshots oficiales y conciliación, reglas DQ/frescura, orquestación Prefect y contrato de `GoldRepository`.
+Cubre 52 casos de prueba sobre: snapshots Silver, modelo base Gold, estadísticas calculadas, snapshots oficiales y conciliación, reglas DQ/frescura, orquestación Prefect y contrato de `GoldRepository`.
+
+### Ejecutar el pipeline en la nube
+
+El despliegue con Cloudflare R2 y Prefect Cloud está explicado en la sección 4 de Prefect del [README](README.md).
 
 ### Ejecutar el pipeline manual o programado con Prefect
 - **Corrida manual única:**
