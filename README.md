@@ -73,7 +73,8 @@ El entorno local con Docker Compose está en la rama `docker-compose`.
 │   └── config.example.conf
 ├── docs/
 │   ├── arquitectura.drawio
-│   └── arquitectura.svg
+│   ├── arquitectura.svg
+│   └── prefect-flow.png
 ├── flows/
 │   ├── daily_pipeline.py
 │   └── deploy_cloud.py
@@ -213,6 +214,10 @@ print(response.model_dump(mode="json"))
 ### Prefect: ejecución diaria Bronze → Silver → Gold
 
 El flow `flows/daily_pipeline.py` ejecuta Bronze incremental, Silver incremental y Gold incremental en ese orden; si una etapa falla, las posteriores no se ejecutan. Se programa todos los días a las **00:00 y 12:00**, hora de Argentina. La primera corrida completa de Bronze, Silver y Gold debe estar hecha antes: Silver y Gold necesitan sus tablas y checkpoints iniciales. Prefect propaga el ID de la corrida como `GOLD_RUN_ID`. La ejecución automática configura los modos y confirmaciones; no cambies esas variables en las notebooks para usar Prefect.
+
+![Corrida completa en Prefect: las tareas de Bronze, Silver y Gold terminaron bien en 4 minutos y 37 segundos](docs/prefect-flow.png)
+
+*Corrida incremental real del 16/12/2026 contra Cloudflare R2, vista en un servidor local de Prefect.*
 
 #### 1. Preparar el entorno
 
