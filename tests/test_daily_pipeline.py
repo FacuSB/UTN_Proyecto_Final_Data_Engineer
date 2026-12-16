@@ -1,11 +1,18 @@
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import flows.daily_pipeline as pipeline
 
 
 class DailyPipelineTests(unittest.TestCase):
+    def setUp(self):
+        config_patch = patch.object(pipeline, "ensure_config")
+        config_patch.start()
+        self.addCleanup(config_patch.stop)
+
     def test_runs_bronze_then_silver_then_gold(self):
         events = []
         with (
@@ -90,6 +97,43 @@ class DailyPipelineTests(unittest.TestCase):
             "03_carga_gold_incremental.ipynb",
             {"GOLD_CONFIRM": "true", "GOLD_RUN_ID": "run-123"},
         )
+
+
+class EnsureConfigTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.config_path = Path(directory.name) / "config" / "config.conf"
+        path_patch = patch.object(pipeline, "CONFIG_PATH", self.config_path)
+        path_patch.start()
+        self.addCleanup(path_patch.stop)
+
+    def test_keeps_local_config_without_reading_the_secret(self):
+        self.config_path.parent.mkdir()
+        self.config_path.write_text("local", encoding="utf-8")
+        with patch.object(pipeline, "Secret") as secret:
+            pipeline.ensure_config()
+
+        secret.load.assert_not_called()
+        self.assertEqual(self.config_path.read_text(encoding="utf-8"), "local")
+
+    def test_creates_config_from_the_secret(self):
+        with patch.object(pipeline, "Secret") as secret:
+            secret.load.return_value.get.return_value = "[minio]\nbucket = ñ\n"
+            pipeline.ensure_config()
+
+        secret.load.assert_called_once_with(pipeline.CONFIG_SECRET_BLOCK)
+        self.assertEqual(
+            self.config_path.read_text(encoding="utf-8"), "[minio]\nbucket = ñ\n"
+        )
+
+    def test_explains_how_to_fix_a_missing_secret(self):
+        with patch.object(pipeline, "Secret") as secret:
+            secret.load.side_effect = ValueError("missing block")
+            with self.assertRaisesRegex(RuntimeError, "--guardar-config"):
+                pipeline.ensure_config()
+
+        self.assertFalse(self.config_path.exists())
 
 
 if __name__ == "__main__":
