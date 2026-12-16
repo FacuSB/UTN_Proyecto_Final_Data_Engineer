@@ -1,4 +1,5 @@
 import tempfile
+import re
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -55,11 +56,15 @@ class DeployCloudTests(unittest.TestCase):
         self.assertTrue(any(item.startswith("deltalake==") for item in packages))
         self.assertFalse(any(item.startswith("prefect") for item in packages))
 
-    def test_image_matches_the_pinned_prefect_version(self):
+    def test_image_uses_a_managed_tag_for_the_pinned_prefect_major(self):
         requirements = (deploy_cloud.PROJECT_ROOT / "requirements.txt").read_text()
-        version = deploy_cloud.IMAGE.split(":")[1].split("-")[0]
+        # Prefect Cloud rechaza etiquetas con version exacta, como 3.9.6-python3.13.
+        tag = re.fullmatch(
+            r"prefecthq/prefect:(\d+)-python3\.\d+", deploy_cloud.IMAGE
+        )
 
-        self.assertIn(f"prefect=={version}", requirements.splitlines())
+        self.assertIsNotNone(tag)
+        self.assertRegex(requirements, rf"(?m)^prefect=={tag[1]}\.")
 
     def test_schedule_is_paused_unless_activated(self):
         for paused in (True, False):

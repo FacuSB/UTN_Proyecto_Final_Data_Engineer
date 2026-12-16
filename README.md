@@ -303,7 +303,7 @@ Remove-Item Env:PREFECT_API_URL -ErrorAction SilentlyContinue
 .\.venv\Scripts\python.exe -m flows.deploy_cloud --activar
 ```
 
-El plan gratuito incluye 500 minutos por mes: con dos corridas diarias, cada una puede durar unos 8 minutos. Al actualizar Prefect, cambiar juntas la versión de `requirements.txt` y la de `IMAGE` en `flows/deploy_cloud.py`.
+El plan gratuito incluye 500 minutos por mes: con dos corridas diarias, cada una puede durar unos 8 minutos. Prefect Cloud solo acepta ciertas imágenes; por eso `IMAGE`, en `flows/deploy_cloud.py`, indica la versión mayor (`3-python3.13`) y no la exacta de `requirements.txt`.
 
 ### `02_analisis_bronze.ipynb`
 

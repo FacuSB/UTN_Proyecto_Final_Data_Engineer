@@ -22,7 +22,8 @@ REPOSITORY_URL = "https://github.com/FacuSB/UTN_Proyecto_Final_Data_Engineer.git
 ENTRYPOINT = "flows/daily_pipeline.py:daily_pipeline"
 DEPLOYMENT_NAME = "football-daily-pipeline"
 WORK_POOL_NAME = "football-managed"
-IMAGE = "prefecthq/prefect:3.9.6-python3.13"
+# Los work pools administrados solo aceptan ciertas etiquetas, no versiones exactas.
+IMAGE = "prefecthq/prefect:3-python3.13"
 # gold_api_readonly queda afuera: el pipeline no necesita esas credenciales.
 CONFIG_SECTIONS = ("football_data", "minio", "pipeline", "gold")
 REQUIRED_OPTIONS = {
