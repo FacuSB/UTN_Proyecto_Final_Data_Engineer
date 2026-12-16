@@ -66,6 +66,9 @@ ProyectoFinal/
 ├── config/
 │   ├── config.example.conf      # Plantilla de configuración (versionada)
 │   └── config.conf              # Configuración real con credenciales (excluida de Git)
+├── docs/
+│   ├── api/                     # Documentación de la API: endpoints, modelos, OpenAPI y plan
+│   └── arquitectura.svg         # Diagrama de arquitectura
 ├── flows/
 │   ├── daily_pipeline.py        # Flow Prefect: Bronze incremental -> Silver incremental -> Gold incremental
 │   └── deploy_cloud.py          # Despliegue en Prefect Cloud (work pool administrado)
@@ -186,12 +189,12 @@ Si una etapa falla, las siguientes no se ejecutan. Está configurado con un cron
 
 ## 7. Repositorio de lectura y contratos (`api/`)
 
-- `api/models.py`: define modelos inmutables (`frozen=True`, `extra="forbid"`) para competiciones, equipos, partidos, estadísticas de temporada, posiciones, goleadores y frescura. Todas las respuestas incluyen `source="gold"` y `data_as_of`, omitiendo hashes internos, `raw_*`, IDs de corrida o versiones Delta.
+- `api/models.py`: define modelos inmutables (`frozen=True`, `extra="forbid"`) para competiciones, equipos, partidos, estadísticas de temporada, posiciones, goleadores y frescura. Todas las respuestas incluyen `data_as_of` y `source` (`gold`, `calculated` u `official`, según el origen), omitiendo hashes internos, `raw_*`, IDs de corrida o versiones Delta.
 - `api/gold_repository.py`: clase `GoldRepository` que lee directamente desde `gold/football_data` usando las credenciales de solo lectura `[gold_api_readonly]`.
   - Expone métodos equivalentes a endpoints REST (`/competitions`, `/teams`, `/teams/{id}`, `/matches`, `/matches/{id}`, `/competitions/{code}/team-stats`, `/competitions/{code}/standings`, `/competitions/{code}/scorers`, `/meta/freshness`).
   - Soporta consultas históricas `as_of` en UTC sobre los snapshots oficiales.
   - Mantiene un caché LRU en memoria (hasta 12 proyecciones) que se invalida automáticamente cuando cambian las versiones Delta registradas en `pipeline_freshness`.
-  - El servidor HTTP (FastAPI/similar) queda fuera del alcance actual y se conecta directamente sobre este repositorio.
+  - El servidor HTTP todavía no está implementado. Su diseño, endpoints y contrato OpenAPI están en [docs/api](docs/api/README.md).
 
 ---
 

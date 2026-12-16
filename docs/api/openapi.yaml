@@ -1,0 +1,1487 @@
+openapi: 3.1.0
+info:
+  title: API de fútbol (capa Gold)
+  version: 1.0.0
+  description: 'API de solo lectura sobre las tablas Gold del proyecto. Diseño: el servidor todavía no está implementado.
+    Los ejemplos de listas están recortados.'
+servers:
+- url: http://localhost:8000/v1
+  description: Desarrollo local
+security: []
+tags:
+- name: Competiciones
+- name: Equipos
+- name: Partidos
+- name: Operación
+paths:
+  /competitions:
+    get:
+      operationId: listCompetitions
+      tags:
+      - Competiciones
+      summary: Listar competiciones
+      parameters:
+      - $ref: '#/components/parameters/Season'
+      responses:
+        '200':
+          description: Respuesta correcta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompetitionsResponse'
+              example:
+                source: gold
+                data_as_of: '2026-12-16T17:34:03.393234Z'
+                items:
+                - competition_code: CL
+                  season: 2026
+                  competition_id: 2001
+                  competition_name: UEFA Champions League
+                  competition_type: CUP
+                  season_id: 2557
+                  season_start_date: '2026-09-08'
+                  season_end_date: '2027-01-27'
+                  area_code: EUR
+                  area_name: Europe
+                  format: LEAGUE_PHASE_36
+                - competition_code: PL
+                  season: 2026
+                  competition_id: 2021
+                  competition_name: Premier League
+                  competition_type: LEAGUE
+                  season_id: 2502
+                  season_start_date: '2026-08-21'
+                  season_end_date: '2027-05-30'
+                  area_code: ENG
+                  area_name: England
+                  format: REGULAR_SEASON
+        '422':
+          $ref: '#/components/responses/InvalidParameter'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DataUnavailable'
+  /teams:
+    get:
+      operationId: listTeams
+      tags:
+      - Equipos
+      summary: Listar equipos
+      parameters:
+      - $ref: '#/components/parameters/CompetitionCode'
+      - $ref: '#/components/parameters/Season'
+      responses:
+        '200':
+          description: Respuesta correcta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamsResponse'
+        '422':
+          $ref: '#/components/responses/InvalidParameter'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DataUnavailable'
+  /teams/{team_id}:
+    get:
+      operationId: getTeam
+      tags:
+      - Equipos
+      summary: Obtener un equipo
+      parameters:
+      - name: team_id
+        in: path
+        required: true
+        description: ID del equipo.
+        schema:
+          type: integer
+          examples:
+          - 57
+      - $ref: '#/components/parameters/Season'
+      responses:
+        '200':
+          description: Respuesta correcta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamResponse'
+              example:
+                source: gold
+                data_as_of: '2026-12-16T17:34:03.393234Z'
+                team:
+                  team_id: 57
+                  name: Arsenal FC
+                  short_name: Arsenal
+                  tla: ARS
+                  founded: 1886
+                  address: 75 Drayton Park London N5 1BU
+                  venue: Emirates Stadium
+                  club_colors: Red / White
+                  website: http://www.arsenal.com
+                  crest_url: https://crests.football-data.org/57.png
+                  area_id: 2072
+                  area_code: ENG
+                  area_name: England
+                  coach_id: 179744
+                  coach_name: Mikel Arteta
+                  coach_nationality: Spain
+                  coach_date_of_birth: '1982-03-26'
+                  last_updated: '2022-02-10T19:48:56Z'
+                  competition_codes:
+                  - CL
+                  - PL
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidParameter'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DataUnavailable'
+  /matches:
+    get:
+      operationId: listMatches
+      tags:
+      - Partidos
+      summary: Listar partidos
+      parameters:
+      - $ref: '#/components/parameters/CompetitionCode'
+      - $ref: '#/components/parameters/Season'
+      - name: status
+        in: query
+        required: false
+        description: Estado del partido, por ejemplo FINISHED o TIMED.
+        schema:
+          type: string
+      - name: date_from
+        in: query
+        required: false
+        description: Desde, inclusive. Sin zona horaria se toma como UTC.
+        schema:
+          type: string
+          format: date-time
+      - name: date_to
+        in: query
+        required: false
+        description: Hasta, inclusive. Sin zona horaria se toma como UTC.
+        schema:
+          type: string
+          format: date-time
+      responses:
+        '200':
+          description: Respuesta correcta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchesResponse'
+        '422':
+          $ref: '#/components/responses/InvalidParameter'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DataUnavailable'
+  /matches/{match_id}:
+    get:
+      operationId: getMatch
+      tags:
+      - Partidos
+      summary: Obtener un partido
+      parameters:
+      - name: match_id
+        in: path
+        required: true
+        description: ID del partido.
+        schema:
+          type: integer
+          examples:
+          - 560684
+      - $ref: '#/components/parameters/Season'
+      responses:
+        '200':
+          description: Respuesta correcta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchResponse'
+              example:
+                source: gold
+                data_as_of: '2026-12-16T17:34:03.393234Z'
+                match:
+                  competition_code: PL
+                  season: 2026
+                  match_id: 560684
+                  utc_date: '2026-12-14T20:00:00Z'
+                  status: FINISHED
+                  matchday: 15
+                  stage: REGULAR_SEASON
+                  group_name: null
+                  venue: null
+                  area_code: ENG
+                  area_name: England
+                  competition_id: 2021
+                  competition_name: Premier League
+                  competition_type: LEAGUE
+                  season_start_date: '2026-08-21'
+                  season_end_date: '2027-05-30'
+                  home_team_id: 322
+                  home_team_name: Hull City AFC
+                  home_team_short_name: Hull City
+                  home_team_tla: HUL
+                  away_team_id: 73
+                  away_team_name: Tottenham Hotspur FC
+                  away_team_short_name: Tottenham
+                  away_team_tla: TOT
+                  score_winner: HOME_TEAM
+                  score_duration: REGULAR
+                  score_full_time_home: 2
+                  score_full_time_away: 0
+                  score_half_time_home: 2
+                  score_half_time_away: 0
+                  phase_scope: LEAGUE
+                  result_1x2: HOME_WIN
+                  is_finished: true
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidParameter'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DataUnavailable'
+  /competitions/{code}/team-stats:
+    get:
+      operationId: getTeamStats
+      tags:
+      - Competiciones
+      summary: Estadísticas calculadas por equipo
+      parameters:
+      - $ref: '#/components/parameters/Code'
+      - $ref: '#/components/parameters/Season'
+      - name: is_complete
+        in: query
+        required: false
+        description: Filtra según si quedan partidos pendientes.
+        schema:
+          type: boolean
+      responses:
+        '200':
+          description: Respuesta correcta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamSeasonStatsResponse'
+              example:
+                source: calculated
+                data_as_of: '2026-12-15T01:32:02Z'
+                items:
+                - competition_code: PL
+                  season: 2026
+                  team_id: 57
+                  phase_scope: LEAGUE
+                  venue_scope: TOTAL
+                  played: 15
+                  won: 10
+                  drawn: 4
+                  lost: 1
+                  goals_for: 25
+                  goals_against: 12
+                  goal_difference: 13
+                  points: 34
+                  clean_sheets: 7
+                  failed_to_score: 1
+                  form_last5: DDDDW
+                  last_match_utc: '2026-12-13T14:00:00Z'
+                  is_complete: false
+                  matches_remaining: 23
+                  source: calculated
+                  computed_from_max_source_update: '2026-12-15T00:20:32Z'
+                  computed_at: '2026-12-16T17:34:03.393234Z'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidParameter'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DataUnavailable'
+  /competitions/{code}/standings:
+    get:
+      operationId: getStandings
+      tags:
+      - Competiciones
+      summary: Tabla de posiciones oficial
+      parameters:
+      - $ref: '#/components/parameters/Code'
+      - $ref: '#/components/parameters/Season'
+      - name: standing_type
+        in: query
+        required: false
+        description: Tipo de tabla. ALL devuelve los tres tipos.
+        schema:
+          type: string
+          enum:
+          - TOTAL
+          - HOME
+          - AWAY
+          - ALL
+          default: TOTAL
+      - name: stage
+        in: query
+        required: false
+        description: Etapa de la competición.
+        schema:
+          type: string
+      - name: group_name
+        in: query
+        required: false
+        description: Grupo, con coincidencia exacta.
+        schema:
+          type: string
+      - $ref: '#/components/parameters/AsOf'
+      responses:
+        '200':
+          description: Respuesta correcta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StandingsResponse'
+              example:
+                source: official
+                data_as_of: '2026-12-16T16:42:13.724870Z'
+                as_of: null
+                items:
+                - competition_code: PL
+                  season: 2026
+                  standing_type: TOTAL
+                  stage: REGULAR_SEASON
+                  group_name: null
+                  team_id: 57
+                  position: 1
+                  played: 15
+                  won: 10
+                  draw: 4
+                  lost: 1
+                  points: 34
+                  goals_for: 25
+                  goals_against: 12
+                  goal_difference: 13
+                  form: W,D,D,D,D
+                  source_matchday: null
+                  source: official
+                  first_seen_utc: '2026-12-16T16:42:13.724870Z'
+                  last_seen_utc: '2026-12-16T17:13:31.360076Z'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidParameter'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DataUnavailable'
+  /competitions/{code}/scorers:
+    get:
+      operationId: getScorers
+      tags:
+      - Competiciones
+      summary: Goleadores oficiales
+      parameters:
+      - $ref: '#/components/parameters/Code'
+      - $ref: '#/components/parameters/Season'
+      - $ref: '#/components/parameters/AsOf'
+      responses:
+        '200':
+          description: Respuesta correcta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScorersResponse'
+              example:
+                source: official
+                data_as_of: '2026-12-16T16:42:19.494699Z'
+                as_of: null
+                items:
+                - competition_code: PL
+                  season: 2026
+                  rank_in_source: 1
+                  player_id: 38101
+                  player_name: Erling Haaland
+                  nationality: Norway
+                  position: null
+                  team_id: 65
+                  played_matches: 15
+                  goals: 13
+                  assists: null
+                  penalties: 1
+                  limit_requested: 20
+                  source: official
+                  first_seen_utc: '2026-12-16T16:42:19.494699Z'
+                  last_seen_utc: '2026-12-16T17:13:36.409046Z'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/InvalidParameter'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DataUnavailable'
+  /meta/freshness:
+    get:
+      operationId: getFreshness
+      tags:
+      - Operación
+      summary: Frescura de las tablas Gold
+      responses:
+        '200':
+          description: Respuesta correcta.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FreshnessResponse'
+              example:
+                source: gold
+                data_as_of: '2026-12-16T17:34:03.393234Z'
+                items:
+                - dataset: fact_matches
+                  last_successful_run_utc: '2026-12-16T17:34:03.393234Z'
+                  source_data_as_of: '2026-12-16T16:42:56.165847Z'
+                  row_count: 524
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/DataUnavailable'
+  /health:
+    servers:
+    - url: http://localhost:8000
+    get:
+      operationId: getHealth
+      tags:
+      - Operación
+      summary: Estado del servidor
+      responses:
+        '200':
+          description: El servidor está en pie.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+components:
+  parameters:
+    Season:
+      name: season
+      in: query
+      required: false
+      description: Año de inicio de la temporada. Por defecto, la configurada en el pipeline.
+      schema:
+        type: integer
+        examples:
+        - 2026
+    CompetitionCode:
+      name: competition_code
+      in: query
+      required: false
+      description: Código de la competición.
+      schema:
+        type: string
+        minLength: 1
+        examples:
+        - PL
+    Code:
+      name: code
+      in: path
+      required: true
+      description: Código de la competición.
+      schema:
+        type: string
+        minLength: 1
+        examples:
+        - PL
+    AsOf:
+      name: as_of
+      in: query
+      required: false
+      description: Devuelve la versión conocida en ese momento. Sin zona horaria se toma como UTC.
+      schema:
+        type: string
+        format: date-time
+  responses:
+    NotFound:
+      description: No existe el recurso en la temporada consultada.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    InvalidParameter:
+      description: Parámetro inválido.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    InternalError:
+      description: Error inesperado.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    DataUnavailable:
+      description: No se pueden leer los datos Gold.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+  schemas:
+    Competition:
+      additionalProperties: false
+      properties:
+        competition_code:
+          type: string
+          description: 'Código de la competición: `PL` o `CL`'
+        season:
+          type: integer
+          description: Año de inicio de la temporada
+        competition_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: ID en football-data.org
+        competition_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Nombre de la competición
+        competition_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Tipo: `LEAGUE` o `CUP`'
+        season_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: ID de la temporada en football-data.org
+        season_start_date:
+          anyOf:
+          - format: date
+            type: string
+          - type: 'null'
+          description: Inicio de la temporada, según la fuente
+        season_end_date:
+          anyOf:
+          - format: date
+            type: string
+          - type: 'null'
+          description: Fin de la temporada, según la fuente
+        area_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Código del país o región
+        area_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: País o región
+        format:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Formato asignado por el pipeline: `REGULAR_SEASON` o `LEAGUE_PHASE_36`'
+      required:
+      - competition_code
+      - season
+      - competition_id
+      - competition_name
+      - competition_type
+      - season_id
+      - season_start_date
+      - season_end_date
+      - area_code
+      - area_name
+      - format
+      type: object
+    CompetitionsResponse:
+      additionalProperties: false
+      properties:
+        source:
+          const: gold
+          type: string
+          description: Origen de los datos
+        data_as_of:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: Momento al que corresponden los datos; el significado depende del endpoint
+        items:
+          items:
+            $ref: '#/components/schemas/Competition'
+          type: array
+          description: Resultados
+      required:
+      - source
+      - data_as_of
+      - items
+      type: object
+    FreshnessRecord:
+      additionalProperties: false
+      properties:
+        dataset:
+          type: string
+          description: Nombre de la tabla Gold
+        last_successful_run_utc:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: Última corrida exitosa del pipeline
+        source_data_as_of:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: Dato de origen más reciente usado en la tabla
+        row_count:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: Cantidad de filas
+      required:
+      - dataset
+      - last_successful_run_utc
+      - source_data_as_of
+      - row_count
+      type: object
+    FreshnessResponse:
+      additionalProperties: false
+      properties:
+        source:
+          const: gold
+          type: string
+          description: Origen de los datos
+        data_as_of:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: Momento al que corresponden los datos; el significado depende del endpoint
+        items:
+          items:
+            $ref: '#/components/schemas/FreshnessRecord'
+          type: array
+          description: Resultados
+      required:
+      - source
+      - data_as_of
+      - items
+      type: object
+    Match:
+      additionalProperties: false
+      properties:
+        competition_code:
+          type: string
+          description: 'Código de la competición: `PL` o `CL`'
+        season:
+          type: integer
+          description: Año de inicio de la temporada
+        match_id:
+          type: integer
+          description: ID del partido
+        utc_date:
+          format: date-time
+          type: string
+          description: Fecha y hora de inicio, en UTC
+        status:
+          type: string
+          description: Estado informado por la fuente, por ejemplo `FINISHED` o `TIMED`
+        matchday:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: Número de jornada
+        stage:
+          type: string
+          description: 'Etapa: `REGULAR_SEASON` (PL) o `LEAGUE_STAGE` (CL)'
+        group_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Grupo; hoy siempre `null`
+        venue:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Estadio; hoy siempre `null`
+        area_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Código del país o región
+        area_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: País o región
+        competition_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: ID en football-data.org
+        competition_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Nombre de la competición
+        competition_type:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Tipo: `LEAGUE` o `CUP`'
+        season_start_date:
+          anyOf:
+          - format: date
+            type: string
+          - type: 'null'
+          description: Inicio de la temporada, según la fuente
+        season_end_date:
+          anyOf:
+          - format: date
+            type: string
+          - type: 'null'
+          description: Fin de la temporada, según la fuente
+        home_team_id:
+          type: integer
+          description: ID del equipo local
+        home_team_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Nombre del equipo local
+        home_team_short_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Nombre corto del equipo local
+        home_team_tla:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Sigla del equipo local
+        away_team_id:
+          type: integer
+          description: ID del equipo visitante
+        away_team_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Nombre del equipo visitante
+        away_team_short_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Nombre corto del equipo visitante
+        away_team_tla:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Sigla del equipo visitante
+        score_winner:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Ganador según la fuente: `HOME_TEAM`, `AWAY_TEAM` o `DRAW`'
+        score_duration:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Duración según la fuente; hoy siempre `REGULAR`
+        score_full_time_home:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: Goles del local al final
+        score_full_time_away:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: Goles del visitante al final
+        score_half_time_home:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: Goles del local al descanso
+        score_half_time_away:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: Goles del visitante al descanso
+        phase_scope:
+          enum:
+          - LEAGUE
+          - KNOCKOUT
+          type: string
+          description: 'Fase: `LEAGUE` (liga) o `KNOCKOUT` (eliminación directa)'
+        result_1x2:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: 'Resultado: `HOME_WIN`, `DRAW` o `AWAY_WIN`'
+        is_finished:
+          type: boolean
+          description: '`true` si `status` es `FINISHED`'
+      required:
+      - competition_code
+      - season
+      - match_id
+      - utc_date
+      - status
+      - matchday
+      - stage
+      - group_name
+      - venue
+      - area_code
+      - area_name
+      - competition_id
+      - competition_name
+      - competition_type
+      - season_start_date
+      - season_end_date
+      - home_team_id
+      - home_team_name
+      - home_team_short_name
+      - home_team_tla
+      - away_team_id
+      - away_team_name
+      - away_team_short_name
+      - away_team_tla
+      - score_winner
+      - score_duration
+      - score_full_time_home
+      - score_full_time_away
+      - score_half_time_home
+      - score_half_time_away
+      - phase_scope
+      - result_1x2
+      - is_finished
+      type: object
+    MatchResponse:
+      additionalProperties: false
+      properties:
+        source:
+          const: gold
+          type: string
+          description: Origen de los datos
+        data_as_of:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: Momento al que corresponden los datos; el significado depende del endpoint
+        match:
+          $ref: '#/components/schemas/Match'
+          description: Partido
+      required:
+      - source
+      - data_as_of
+      - match
+      type: object
+    MatchesResponse:
+      additionalProperties: false
+      properties:
+        source:
+          const: gold
+          type: string
+          description: Origen de los datos
+        data_as_of:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: Momento al que corresponden los datos; el significado depende del endpoint
+        items:
+          items:
+            $ref: '#/components/schemas/Match'
+          type: array
+          description: Resultados
+      required:
+      - source
+      - data_as_of
+      - items
+      type: object
+    Scorer:
+      additionalProperties: false
+      properties:
+        competition_code:
+          type: string
+          description: 'Código de la competición: `PL` o `CL`'
+        season:
+          type: integer
+          description: Año de inicio de la temporada
+        rank_in_source:
+          type: integer
+          description: Orden en la lista de la fuente
+        player_id:
+          type: integer
+          description: ID de la persona
+        player_name:
+          type: string
+          description: Nombre
+        nationality:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Nacionalidad
+        position:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Puesto en el campo; hoy `null` en PL
+        team_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: ID del equipo
+        played_matches:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: Partidos jugados
+        goals:
+          type: integer
+          description: Goles
+        assists:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: Asistencias; `null` si la fuente no las informó
+        penalties:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: Goles de penal; `null` si la fuente no los informó
+        limit_requested:
+          type: integer
+          description: Cantidad de goleadores pedida a la fuente
+        source:
+          const: official
+          type: string
+          description: Origen de los datos
+        first_seen_utc:
+          format: date-time
+          type: string
+          description: Primera vez que el pipeline vio esta versión
+        last_seen_utc:
+          format: date-time
+          type: string
+          description: Última vez que el pipeline confirmó esta versión
+      required:
+      - competition_code
+      - season
+      - rank_in_source
+      - player_id
+      - player_name
+      - nationality
+      - position
+      - team_id
+      - played_matches
+      - goals
+      - assists
+      - penalties
+      - limit_requested
+      - source
+      - first_seen_utc
+      - last_seen_utc
+      type: object
+    ScorersResponse:
+      additionalProperties: false
+      properties:
+        source:
+          const: official
+          type: string
+          description: Origen de los datos
+        data_as_of:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: Momento al que corresponden los datos; el significado depende del endpoint
+        as_of:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: Valor pedido en `as_of`, o `null`
+        items:
+          items:
+            $ref: '#/components/schemas/Scorer'
+          type: array
+          description: Resultados
+      required:
+      - source
+      - data_as_of
+      - as_of
+      - items
+      type: object
+    Standing:
+      additionalProperties: false
+      properties:
+        competition_code:
+          type: string
+          description: 'Código de la competición: `PL` o `CL`'
+        season:
+          type: integer
+          description: Año de inicio de la temporada
+        standing_type:
+          type: string
+          description: 'Tipo de tabla: `TOTAL`, `HOME` o `AWAY`'
+        stage:
+          type: string
+          description: 'Etapa: `REGULAR_SEASON` (PL) o `LEAGUE_STAGE` (CL)'
+        group_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Grupo; hoy siempre `null`
+        team_id:
+          type: integer
+          description: ID del equipo
+        position:
+          type: integer
+          description: Posición en la tabla
+        played:
+          type: integer
+          description: Partidos jugados
+        won:
+          type: integer
+          description: Ganados
+        draw:
+          type: integer
+          description: Empatados
+        lost:
+          type: integer
+          description: Perdidos
+        points:
+          type: integer
+          description: Puntos
+        goals_for:
+          type: integer
+          description: Goles a favor
+        goals_against:
+          type: integer
+          description: Goles en contra
+        goal_difference:
+          type: integer
+          description: Diferencia de gol
+        form:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Últimos resultados separados por coma, del más reciente al más viejo
+        source_matchday:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: Jornada informada por la fuente; hoy siempre `null`
+        source:
+          const: official
+          type: string
+          description: Origen de los datos
+        first_seen_utc:
+          format: date-time
+          type: string
+          description: Primera vez que el pipeline vio esta versión
+        last_seen_utc:
+          format: date-time
+          type: string
+          description: Última vez que el pipeline confirmó esta versión
+      required:
+      - competition_code
+      - season
+      - standing_type
+      - stage
+      - group_name
+      - team_id
+      - position
+      - played
+      - won
+      - draw
+      - lost
+      - points
+      - goals_for
+      - goals_against
+      - goal_difference
+      - form
+      - source_matchday
+      - source
+      - first_seen_utc
+      - last_seen_utc
+      type: object
+    StandingsResponse:
+      additionalProperties: false
+      properties:
+        source:
+          const: official
+          type: string
+          description: Origen de los datos
+        data_as_of:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: Momento al que corresponden los datos; el significado depende del endpoint
+        as_of:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: Valor pedido en `as_of`, o `null`
+        items:
+          items:
+            $ref: '#/components/schemas/Standing'
+          type: array
+          description: Resultados
+      required:
+      - source
+      - data_as_of
+      - as_of
+      - items
+      type: object
+    Team:
+      additionalProperties: false
+      properties:
+        team_id:
+          type: integer
+          description: ID del equipo
+        name:
+          type: string
+          description: Nombre completo
+        short_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Nombre corto
+        tla:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Sigla de tres letras
+        founded:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: Año de fundación
+        address:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Dirección
+        venue:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Estadio
+        club_colors:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Colores
+        website:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Sitio web
+        crest_url:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: URL del escudo
+        area_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: ID del país o región
+        area_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Código del país o región
+        area_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: País o región
+        coach_id:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: ID del entrenador o entrenadora
+        coach_name:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Nombre del entrenador o entrenadora
+        coach_nationality:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Nacionalidad del entrenador o entrenadora
+        coach_date_of_birth:
+          anyOf:
+          - format: date
+            type: string
+          - type: 'null'
+          description: Fecha de nacimiento del entrenador o entrenadora
+        last_updated:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: Última modificación informada por la fuente
+        competition_codes:
+          items:
+            type: string
+          type: array
+          description: Competiciones que juega; si se filtró por competición, solo esa
+      required:
+      - team_id
+      - name
+      - short_name
+      - tla
+      - founded
+      - address
+      - venue
+      - club_colors
+      - website
+      - crest_url
+      - area_id
+      - area_code
+      - area_name
+      - coach_id
+      - coach_name
+      - coach_nationality
+      - coach_date_of_birth
+      - last_updated
+      - competition_codes
+      type: object
+    TeamResponse:
+      additionalProperties: false
+      properties:
+        source:
+          const: gold
+          type: string
+          description: Origen de los datos
+        data_as_of:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: Momento al que corresponden los datos; el significado depende del endpoint
+        team:
+          $ref: '#/components/schemas/Team'
+          description: Equipo
+      required:
+      - source
+      - data_as_of
+      - team
+      type: object
+    TeamSeasonStats:
+      additionalProperties: false
+      properties:
+        competition_code:
+          type: string
+          description: 'Código de la competición: `PL` o `CL`'
+        season:
+          type: integer
+          description: Año de inicio de la temporada
+        team_id:
+          type: integer
+          description: ID del equipo
+        phase_scope:
+          enum:
+          - LEAGUE
+          - KNOCKOUT
+          type: string
+          description: 'Fase: `LEAGUE` (liga) o `KNOCKOUT` (eliminación directa)'
+        venue_scope:
+          enum:
+          - TOTAL
+          - HOME
+          - AWAY
+          type: string
+          description: 'Condición: `TOTAL`, `HOME` (local) o `AWAY` (visitante)'
+        played:
+          type: integer
+          description: Partidos jugados
+        won:
+          type: integer
+          description: Ganados
+        drawn:
+          type: integer
+          description: Empatados
+        lost:
+          type: integer
+          description: Perdidos
+        goals_for:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: Goles a favor; `null` en `KNOCKOUT`
+        goals_against:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: Goles en contra; `null` en `KNOCKOUT`
+        goal_difference:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: Diferencia de gol; `null` en `KNOCKOUT`
+        points:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: Puntos; `null` en `KNOCKOUT`
+        clean_sheets:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: Partidos sin recibir goles; `null` en `KNOCKOUT`
+        failed_to_score:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: Partidos sin convertir; `null` en `KNOCKOUT`
+        form_last5:
+          anyOf:
+          - type: string
+          - type: 'null'
+          description: Hasta cinco últimos resultados, del más viejo al más reciente
+        last_match_utc:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: Fecha del último partido terminado
+        is_complete:
+          type: boolean
+          description: '`true` si no quedan partidos pendientes cargados para esa fila'
+        matches_remaining:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          description: Partidos cargados sin terminar ni cancelar
+        source:
+          const: calculated
+          type: string
+          description: Origen de los datos
+        computed_from_max_source_update:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: Última modificación, según la fuente, de los partidos usados
+        computed_at:
+          format: date-time
+          type: string
+          description: Momento del cálculo
+      required:
+      - competition_code
+      - season
+      - team_id
+      - phase_scope
+      - venue_scope
+      - played
+      - won
+      - drawn
+      - lost
+      - goals_for
+      - goals_against
+      - goal_difference
+      - points
+      - clean_sheets
+      - failed_to_score
+      - form_last5
+      - last_match_utc
+      - is_complete
+      - matches_remaining
+      - source
+      - computed_from_max_source_update
+      - computed_at
+      type: object
+    TeamSeasonStatsResponse:
+      additionalProperties: false
+      properties:
+        source:
+          const: calculated
+          type: string
+          description: Origen de los datos
+        data_as_of:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: Momento al que corresponden los datos; el significado depende del endpoint
+        items:
+          items:
+            $ref: '#/components/schemas/TeamSeasonStats'
+          type: array
+          description: Resultados
+      required:
+      - source
+      - data_as_of
+      - items
+      type: object
+    TeamsResponse:
+      additionalProperties: false
+      properties:
+        source:
+          const: gold
+          type: string
+          description: Origen de los datos
+        data_as_of:
+          anyOf:
+          - format: date-time
+            type: string
+          - type: 'null'
+          description: Momento al que corresponden los datos; el significado depende del endpoint
+        items:
+          items:
+            $ref: '#/components/schemas/Team'
+          type: array
+          description: Resultados
+      required:
+      - source
+      - data_as_of
+      - items
+      type: object
+    ErrorResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - error
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required:
+          - code
+          - message
+          properties:
+            code:
+              type: string
+              enum:
+              - not_found
+              - method_not_allowed
+              - invalid_parameter
+              - internal_error
+              - data_unavailable
+            message:
+              type: string
+    HealthResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - status
+      properties:
+        status:
+          type: string
+          const: ok

@@ -8,7 +8,7 @@ El proyecto utiliza una arquitectura medallion:
 - **Silver:** normalizar, limpiar y validar los datos.
 - **Gold:** preparar tablas y métricas para análisis y visualizaciones.
 
-> **Estado actual:** el repositorio incluye notebooks de ingesta Bronze, cargas Silver completas e incrementales, exploración de Bronze/Silver/Gold, un flow Prefect para Bronze → Silver → Gold, cargas Gold base completa e incremental, estadísticas calculadas, snapshots oficiales y conciliación. También incluye un repositorio Gold de solo lectura y contratos Pydantic; el servidor HTTP/API todavía no está implementado.
+> **Estado actual:** el repositorio incluye notebooks de ingesta Bronze, cargas Silver completas e incrementales, exploración de Bronze/Silver/Gold, un flow Prefect para Bronze → Silver → Gold, cargas Gold base completa e incremental, estadísticas calculadas, snapshots oficiales y conciliación. También incluye un repositorio Gold de solo lectura y contratos Pydantic; el servidor HTTP todavía no está implementado, pero su diseño está en [docs/api](docs/api/README.md).
 
 ## Alcance del proyecto
 
@@ -72,6 +72,12 @@ El entorno local con Docker Compose está en la rama `docker-compose`.
 ├── config/
 │   └── config.example.conf
 ├── docs/
+│   ├── api/
+│   │   ├── README.md
+│   │   ├── endpoints.md
+│   │   ├── implementacion.md
+│   │   ├── modelos.md
+│   │   └── openapi.yaml
 │   ├── arquitectura.drawio
 │   ├── arquitectura.svg
 │   └── prefect-flow.png
@@ -111,6 +117,7 @@ El entorno local con Docker Compose está en la rama `docker-compose`.
 
 - `api/`: repositorio Gold de solo lectura y contratos tipados de respuesta.
 - `config/`: plantilla de configuración. El archivo local `config.conf` contiene credenciales y no debe versionarse.
+- `docs/`: diagrama de arquitectura y documentación de la API.
 - `flows/`: flows Prefect para orquestar la ingesta y transformación.
 - `notebooks/`: exploraciones y tareas interactivas del proyecto.
 - `utils/`: conexión al data lake y transformaciones compartidas de Silver y Gold.
@@ -199,7 +206,7 @@ Cada corrida genera DQ y frescura, incluso cuando no cambió la versión Delta d
 
 `api/gold_repository.py` expone lecturas tipadas para competiciones, equipos, partidos, estadísticas calculadas, posiciones oficiales, goleadores y frescura. Los métodos corresponden a `/competitions`, `/teams`, `/teams/{id}`, `/matches`, `/matches/{id}`, `/competitions/{code}/team-stats`, `/competitions/{code}/standings`, `/competitions/{code}/scorers` y `/meta/freshness`. No inicia un servidor ni realiza escrituras. Cada método proyecta columnas explícitas de `gold/football_data`; las respuestas incluyen `source` y `data_as_of` y omiten hashes, `raw_*`, `ingested_at_utc`, IDs de corrida, versiones Delta y credenciales. `as_of` selecciona snapshots oficiales según `first_seen_utc`; los parámetros de fecha se interpretan y devuelven en UTC. El caché local de hasta 12 proyecciones se invalida al cambiar las versiones de tablas registradas en `pipeline_freshness`.
 
-Para separar el acceso de serving de las credenciales de escritura, configurar `[gold_api_readonly]` en `config/config.conf` con una clave independiente. Crear previamente esa identidad con política de solo lectura (en R2 el permiso abarca el bucket completo; en MinIO se puede limitar a `gold/`); el código del repositorio solo forma rutas dentro de `gold/football_data`, pero la restricción efectiva depende de los permisos de esa clave. El endpoint, bucket y `root_prefix` se leen de `[minio]`; las claves de escritura de esa sección no se usan por el repositorio. Los contratos públicos están en `api/models.py`. El servicio HTTP y sus rutas quedan fuera de esta fase.
+Para separar el acceso de serving de las credenciales de escritura, configurar `[gold_api_readonly]` en `config/config.conf` con una clave independiente. Crear previamente esa identidad con política de solo lectura (en R2 el permiso abarca el bucket completo; en MinIO se puede limitar a `gold/`); el código del repositorio solo forma rutas dentro de `gold/football_data`, pero la restricción efectiva depende de los permisos de esa clave. El endpoint, bucket y `root_prefix` se leen de `[minio]`; las claves de escritura de esa sección no se usan por el repositorio. Los contratos públicos están en `api/models.py`. El servicio HTTP todavía no está implementado; sus endpoints, errores y plan están documentados en [docs/api](docs/api/README.md).
 
 Uso directo del repositorio, una vez configurada la conexión y publicada la carga Gold inicial:
 
@@ -358,6 +365,7 @@ La configuración de Delta Lake que se usa aquí no coordina escrituras simultá
 2. Construir las estadísticas calculadas de Gold. **Completado:** las validaciones aritméticas se ejecutan antes de escribir esta tabla.
 3. Incorporar snapshots oficiales, `latest` y conciliación. **Completado:** las instantáneas oficiales pasan controles antes de publicar `latest`.
 4. Incorporar freshness/DQ y conectar Bronze → Silver → Gold a Prefect. **Completado:** las corridas incrementales evalúan DQ/frescura y no publican `*_latest` al fallar controles.
-5. Crear el repositorio de lectura y el contrato de la API. **Completado:** repositorio Gold de solo lectura y modelos Pydantic; servidor HTTP pendiente.
+5. Crear el repositorio de lectura y el contrato de la API. **Completado:** repositorio Gold de solo lectura y modelos Pydantic.
+6. Implementar el servidor HTTP. **En diseño:** [documentación de la API](docs/api/README.md) escrita; servidor pendiente.
 
 La API documenta filtros `dateFrom` y `dateTo` para las consultas de partidos, pero no un filtro de lista por `lastUpdated`. Por eso la ingesta diaria vuelve a consultar la ventana de fechas configurada, compara el contenido por ID y requiere reconciliaciones full periódicas para detectar cambios anteriores a esa ventana.
