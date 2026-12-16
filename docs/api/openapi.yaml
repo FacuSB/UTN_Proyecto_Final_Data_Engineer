@@ -2,8 +2,7 @@ openapi: 3.1.0
 info:
   title: API de fútbol (capa Gold)
   version: 1.0.0
-  description: 'API de solo lectura sobre las tablas Gold del proyecto. Diseño: el servidor todavía no está implementado.
-    Los ejemplos de listas están recortados.'
+  description: API de solo lectura sobre las tablas Gold del proyecto. Los ejemplos de listas están recortados.
 servers:
 - url: http://localhost:8000/v1
   description: Desarrollo local

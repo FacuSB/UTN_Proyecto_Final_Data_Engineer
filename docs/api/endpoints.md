@@ -2,7 +2,7 @@
 
 Referencia de cada endpoint. Las convenciones y los errores comunes están en [README.md](README.md); el detalle de los campos, en [modelos.md](modelos.md).
 
-> El servidor todavía no está implementado. Los ejemplos de respuesta son datos reales de Gold, leídos el 16/12/2026 con el repositorio existente. `// ...` marca elementos omitidos.
+> Los ejemplos de respuesta son datos reales de Gold, leídos el 16/12/2026. `// ...` marca elementos omitidos.
 
 Todas las rutas llevan el prefijo `/v1`. Todos los parámetros de consulta son opcionales. `season` (entero) está disponible en todos los endpoints salvo `/meta/freshness` y `/health`.
 

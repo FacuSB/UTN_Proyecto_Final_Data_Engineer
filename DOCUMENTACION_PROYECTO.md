@@ -62,12 +62,13 @@ Todas las tablas se almacenan como tablas **Delta Lake** dentro del bucket confi
 ProyectoFinal/
 ├── api/
 │   ├── gold_repository.py       # Repositorio de solo lectura sobre Gold con caché e invalidación por versión
+│   ├── main.py                  # Servidor HTTP con FastAPI
 │   └── models.py                # Modelos Pydantic v2 del contrato público de lectura
 ├── config/
 │   ├── config.example.conf      # Plantilla de configuración (versionada)
 │   └── config.conf              # Configuración real con credenciales (excluida de Git)
 ├── docs/
-│   ├── api/                     # Documentación de la API: endpoints, modelos, OpenAPI y plan
+│   ├── api/                     # Documentación de la API: endpoints, modelos, OpenAPI y despliegue
 │   └── arquitectura.svg         # Diagrama de arquitectura
 ├── flows/
 │   ├── daily_pipeline.py        # Flow Prefect: Bronze incremental -> Silver incremental -> Gold incremental
@@ -84,6 +85,7 @@ ProyectoFinal/
 │   ├── Exploracion_silver.ipynb             # Inspección solo lectura de Silver
 │   └── Exploracion_gold.ipynb               # Inspección solo lectura de Gold, DQ y frescura
 ├── tests/
+│   ├── test_api_http.py             # Tests del servidor HTTP y del contrato OpenAPI
 │   ├── test_daily_pipeline.py       # Tests del flow Prefect y propagación de variables de entorno
 │   ├── test_gold_api_contract.py    # Tests de GoldRepository, modelos Pydantic, as_of y caché
 │   ├── test_gold_base.py            # Tests de dimensiones, hechos, stats calculadas y checkpoints Gold
@@ -95,6 +97,8 @@ ProyectoFinal/
 │   ├── silver.py                    # Transformaciones compartidas de teams y matches para Silver
 │   ├── silver_snapshots.py          # Normalización y MERGE de snapshots de standings y scorers
 │   └── gold.py                      # Transformaciones Gold, stats, snapshots, conciliación, DQ y frescura
+├── render.yaml                  # Configuración del servicio en Render
+├── requirements-api.txt         # Dependencias mínimas de la API
 ├── requirements.txt
 └── README.md
 ```
@@ -194,7 +198,8 @@ Si una etapa falla, las siguientes no se ejecutan. Está configurado con un cron
   - Expone métodos equivalentes a endpoints REST (`/competitions`, `/teams`, `/teams/{id}`, `/matches`, `/matches/{id}`, `/competitions/{code}/team-stats`, `/competitions/{code}/standings`, `/competitions/{code}/scorers`, `/meta/freshness`).
   - Soporta consultas históricas `as_of` en UTC sobre los snapshots oficiales.
   - Mantiene un caché LRU en memoria (hasta 12 proyecciones) que se invalida automáticamente cuando cambian las versiones Delta registradas en `pipeline_freshness`.
-  - El servidor HTTP todavía no está implementado. Su diseño, endpoints y contrato OpenAPI están en [docs/api](docs/api/README.md).
+  - Con el servidor HTTP, las versiones se revisan como máximo una vez por minuto.
+- `api/main.py`: servidor HTTP con FastAPI. Los endpoints, el contrato OpenAPI y el despliegue en Render están en [docs/api](docs/api/README.md).
 
 ---
 
@@ -204,7 +209,7 @@ Si una etapa falla, las siguientes no se ejecutan. Está configurado con un cron
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
-Cubre 54 casos de prueba sobre: snapshots Silver, modelo base Gold, estadísticas calculadas, snapshots oficiales y conciliación, reglas DQ/frescura, orquestación Prefect y contrato de `GoldRepository`.
+Cubre 67 casos de prueba sobre: snapshots Silver, modelo base Gold, estadísticas calculadas, snapshots oficiales y conciliación, reglas DQ/frescura, orquestación Prefect, contrato de `GoldRepository` y servidor HTTP.
 
 ### Ejecutar el pipeline en la nube
 

@@ -8,7 +8,7 @@ El proyecto utiliza una arquitectura medallion:
 - **Silver:** normalizar, limpiar y validar los datos.
 - **Gold:** preparar tablas y métricas para análisis y visualizaciones.
 
-> **Estado actual:** el repositorio incluye notebooks de ingesta Bronze, cargas Silver completas e incrementales, exploración de Bronze/Silver/Gold, un flow Prefect para Bronze → Silver → Gold, cargas Gold base completa e incremental, estadísticas calculadas, snapshots oficiales y conciliación. También incluye un repositorio Gold de solo lectura y contratos Pydantic; el servidor HTTP todavía no está implementado, pero su diseño está en [docs/api](docs/api/README.md).
+> **Estado actual:** el repositorio incluye notebooks de ingesta Bronze, cargas Silver completas e incrementales, exploración de Bronze/Silver/Gold, un flow Prefect para Bronze → Silver → Gold, cargas Gold base completa e incremental, estadísticas calculadas, snapshots oficiales y conciliación. También incluye un repositorio Gold de solo lectura y contratos Pydantic; un servidor HTTP con FastAPI expone esos datos ([documentación de la API](docs/api/README.md)); todavía no está publicado.
 
 ## Alcance del proyecto
 
@@ -68,12 +68,14 @@ El entorno local con Docker Compose está en la rama `docker-compose`.
 ├── api/
 │   ├── __init__.py
 │   ├── gold_repository.py
+│   ├── main.py
 │   └── models.py
 ├── config/
 │   └── config.example.conf
 ├── docs/
 │   ├── api/
 │   │   ├── README.md
+│   │   ├── despliegue.md
 │   │   ├── endpoints.md
 │   │   ├── implementacion.md
 │   │   ├── modelos.md
@@ -101,6 +103,7 @@ El entorno local con Docker Compose está en la rama `docker-compose`.
 │   ├── silver.py
 │   └── silver_snapshots.py
 ├── tests/
+│   ├── test_api_http.py
 │   ├── test_conexion.py
 │   ├── test_daily_pipeline.py
 │   ├── test_deploy_cloud.py
@@ -111,19 +114,22 @@ El entorno local con Docker Compose está en la rama `docker-compose`.
 │   └── test_silver_snapshots.py
 ├── .gitignore
 ├── DOCUMENTACION_PROYECTO.md
+├── render.yaml
+├── requirements-api.txt
 ├── requirements.txt
 └── README.md
 ```
 
-- `api/`: repositorio Gold de solo lectura y contratos tipados de respuesta.
+- `api/`: servidor HTTP, repositorio Gold de solo lectura y contratos tipados de respuesta.
 - `config/`: plantilla de configuración. El archivo local `config.conf` contiene credenciales y no debe versionarse.
 - `docs/`: diagrama de arquitectura y documentación de la API.
 - `flows/`: flows Prefect para orquestar la ingesta y transformación.
 - `notebooks/`: exploraciones y tareas interactivas del proyecto.
 - `utils/`: conexión al data lake y transformaciones compartidas de Silver y Gold.
-- `tests/`: suite de 54 tests unitarios (`.\.venv\Scripts\python.exe -m unittest discover -s tests -v`).
+- `tests/`: suite de 67 tests unitarios (`.\.venv\Scripts\python.exe -m unittest discover -s tests -v`).
 - `DOCUMENTACION_PROYECTO.md`: documentación integral de arquitectura, capas, DQ, Prefect y consumo.
-- `requirements.txt`: dependencias de Python.
+- `requirements.txt`: dependencias de Python del proyecto completo.
+- `requirements-api.txt` y `render.yaml`: dependencias mínimas y configuración para publicar la API en Render.
 
 ## Requisitos
 
@@ -204,9 +210,9 @@ Cada corrida genera DQ y frescura, incluso cuando no cambió la versión Delta d
 
 ### Repositorio de lectura Gold y contrato Pydantic
 
-`api/gold_repository.py` expone lecturas tipadas para competiciones, equipos, partidos, estadísticas calculadas, posiciones oficiales, goleadores y frescura. Los métodos corresponden a `/competitions`, `/teams`, `/teams/{id}`, `/matches`, `/matches/{id}`, `/competitions/{code}/team-stats`, `/competitions/{code}/standings`, `/competitions/{code}/scorers` y `/meta/freshness`. No inicia un servidor ni realiza escrituras. Cada método proyecta columnas explícitas de `gold/football_data`; las respuestas incluyen `source` y `data_as_of` y omiten hashes, `raw_*`, `ingested_at_utc`, IDs de corrida, versiones Delta y credenciales. `as_of` selecciona snapshots oficiales según `first_seen_utc`; los parámetros de fecha se interpretan y devuelven en UTC. El caché local de hasta 12 proyecciones se invalida al cambiar las versiones de tablas registradas en `pipeline_freshness`.
+`api/gold_repository.py` expone lecturas tipadas para competiciones, equipos, partidos, estadísticas calculadas, posiciones oficiales, goleadores y frescura. Los métodos corresponden a `/competitions`, `/teams`, `/teams/{id}`, `/matches`, `/matches/{id}`, `/competitions/{code}/team-stats`, `/competitions/{code}/standings`, `/competitions/{code}/scorers` y `/meta/freshness`. No realiza escrituras. Cada método proyecta columnas explícitas de `gold/football_data`; las respuestas incluyen `source` y `data_as_of` y omiten hashes, `raw_*`, `ingested_at_utc`, IDs de corrida, versiones Delta y credenciales. `as_of` selecciona snapshots oficiales según `first_seen_utc`; los parámetros de fecha se interpretan y devuelven en UTC. El caché local de hasta 12 proyecciones se invalida al cambiar las versiones de tablas registradas en `pipeline_freshness`.
 
-Para separar el acceso de serving de las credenciales de escritura, configurar `[gold_api_readonly]` en `config/config.conf` con una clave independiente. Crear previamente esa identidad con política de solo lectura (en R2 el permiso abarca el bucket completo; en MinIO se puede limitar a `gold/`); el código del repositorio solo forma rutas dentro de `gold/football_data`, pero la restricción efectiva depende de los permisos de esa clave. El endpoint, bucket y `root_prefix` se leen de `[minio]`; las claves de escritura de esa sección no se usan por el repositorio. Los contratos públicos están en `api/models.py`. El servicio HTTP todavía no está implementado; sus endpoints, errores y plan están documentados en [docs/api](docs/api/README.md).
+Para separar el acceso de serving de las credenciales de escritura, configurar `[gold_api_readonly]` en `config/config.conf` con una clave independiente. Crear previamente esa identidad con política de solo lectura (en R2 el permiso abarca el bucket completo; en MinIO se puede limitar a `gold/`); el código del repositorio solo forma rutas dentro de `gold/football_data`, pero la restricción efectiva depende de los permisos de esa clave. El endpoint, bucket y `root_prefix` se leen de `[minio]`; las claves de escritura de esa sección no se usan por el repositorio. Los contratos públicos están en `api/models.py`. El servidor HTTP está en `api/main.py`; [despliegue.md](docs/api/despliegue.md) explica cómo ejecutarlo y publicarlo.
 
 Uso directo del repositorio, una vez configurada la conexión y publicada la carga Gold inicial:
 
@@ -366,6 +372,6 @@ La configuración de Delta Lake que se usa aquí no coordina escrituras simultá
 3. Incorporar snapshots oficiales, `latest` y conciliación. **Completado:** las instantáneas oficiales pasan controles antes de publicar `latest`.
 4. Incorporar freshness/DQ y conectar Bronze → Silver → Gold a Prefect. **Completado:** las corridas incrementales evalúan DQ/frescura y no publican `*_latest` al fallar controles.
 5. Crear el repositorio de lectura y el contrato de la API. **Completado:** repositorio Gold de solo lectura y modelos Pydantic.
-6. Implementar el servidor HTTP. **En diseño:** [documentación de la API](docs/api/README.md) escrita; servidor pendiente.
+6. Implementar el servidor HTTP. **Completado:** [API con FastAPI](docs/api/README.md), preparada para Render; publicación pendiente.
 
 La API documenta filtros `dateFrom` y `dateTo` para las consultas de partidos, pero no un filtro de lista por `lastUpdated`. Por eso la ingesta diaria vuelve a consultar la ventana de fechas configurada, compara el contenido por ID y requiere reconciliaciones full periódicas para detectar cambios anteriores a esa ventana.

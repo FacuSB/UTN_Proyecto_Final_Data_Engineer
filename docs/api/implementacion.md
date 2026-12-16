@@ -1,21 +1,21 @@
 # Implementación de la API
 
-Diseño del servidor HTTP: qué ya existe, qué falta y qué decisiones hay que respetar o confirmar.
+Cómo está armado el servidor HTTP y por qué. Para ejecutarlo o publicarlo, ver [despliegue.md](despliegue.md).
 
 ## Arquitectura
 
 ```text
-Cliente ──HTTP──> Servidor ──> GoldRepository ──> Tablas Delta Gold en R2
-                  (falta)      (existe)           (las escribe el pipeline)
+Cliente ──HTTP──> api/main.py ──> GoldRepository ──> Tablas Delta Gold en R2
+                                                     (las escribe el pipeline)
 ```
 
-| Pieza | Estado | Responsabilidad |
-| --- | --- | --- |
-| `api/models.py` | Existe | Modelos de respuesta inmutables, que rechazan campos no declarados |
-| `api/gold_repository.py` | Existe | Leer Gold, filtrar, ordenar, resolver `as_of` y mantener el caché |
-| Servidor HTTP | Falta | Rutas, validación de parámetros, errores, logs y `/health` |
+| Pieza | Responsabilidad |
+| --- | --- |
+| `api/models.py` | Modelos de respuesta inmutables, que rechazan campos no declarados |
+| `api/gold_repository.py` | Leer Gold, filtrar, ordenar, resolver `as_of` y mantener el caché |
+| `api/main.py` | Rutas, validación de parámetros, errores y `/health` |
 
-El servidor no debe contener lógica de datos: cada ruta valida los parámetros, llama a un método del repositorio y devuelve su respuesta.
+El servidor no contiene lógica de datos: cada ruta valida los parámetros, llama a un método del repositorio y devuelve su respuesta.
 
 | Ruta | Método | Tablas Gold |
 | --- | --- | --- |
@@ -29,93 +29,58 @@ El servidor no debe contener lógica de datos: cada ruta valida los parámetros,
 | `/competitions/{code}/scorers` | `get_scorers` | `top_scorers_latest`; con `as_of`, `top_scorers_snapshots` |
 | `/meta/freshness` | `get_freshness` | `pipeline_freshness` |
 
-Todos los métodos leen además `pipeline_freshness` para saber si el caché sigue vigente.
+El servidor agrega dos comportamientos que el repositorio no tiene: responde 404 si la competición de la ruta no existe (lo comprueba con `list_competitions`) y traduce `standing_type=ALL` a una consulta sin ese filtro.
 
-## Configuración
+## Caché y concurrencia
 
-La API usa una clave distinta de la del pipeline, con permiso de solo lectura. `GoldRepository.from_config()` falla si no está configurada.
+El repositorio guarda en memoria hasta 12 tablas y las descarta cuando cambian las versiones Delta registradas en `pipeline_freshness`. El servidor revisa esas versiones como máximo una vez por minuto, así que un dato nuevo puede tardar hasta un minuto en aparecer. Usado directamente, sin el servidor, el repositorio las revisa en cada lectura.
 
-1. En Cloudflare R2, crear un token de API con permiso **Object Read only**, limitado al bucket del proyecto.
-2. Copiar sus claves en `config/config.conf`, archivo que Git ignora:
+FastAPI atiende las solicitudes en varios hilos que comparten el caché. Un bloqueo evita que dos hilos lo modifiquen a la vez o descarguen la misma tabla dos veces.
 
-   ```ini
-   [gold_api_readonly]
-   access_key =
-   secret_key =
-   ```
+Medición del 16/12/2026 en un contenedor local con los límites del plan gratuito de Render (512 MB y 0,1 CPU), leyendo Gold desde R2:
 
-El endpoint, el bucket y el prefijo se toman de `[minio]`, y la temporada por defecto, de `[pipeline]`. El permiso de R2 abarca todo el bucket, incluidas Bronze y Silver; el límite a Gold lo impone el código del repositorio. Como el servidor lee el mismo `config.conf`, en un despliegue hay que usar un archivo donde `[minio]` no incluya las claves de escritura, que el repositorio no necesita.
+| Medida | Resultado |
+| --- | --- |
+| Arranque | 8 s |
+| Primera lectura de cada tabla | 1,7 a 3,7 s |
+| Consulta con datos en caché | Menos de 0,3 s |
+| `/matches` completo, comprimido con gzip | 18 KB (460 KB sin comprimir) |
+| Memoria | 106 MB |
 
-## Puntos a resolver al implementar
+Son mediciones únicas; en Render los tiempos pueden variar.
 
-Surgen de revisar el repositorio y de medirlo contra R2 el 16/12/2026.
-
-### Latencia
-
-Cada consulta tardó entre 1,5 y 3,7 segundos, y `/teams` la primera vez 6,6. Son mediciones únicas desde una PC, sin servidor HTTP. Con los datos ya en caché, `list_matches` tardó 1,7 segundos, porque el repositorio vuelve a leer `pipeline_freshness` de R2 en cada lectura de tabla.
-
-**Propuesta:** revisar las versiones como máximo una vez por minuto. Los datos cambian dos veces al día, así que un minuto de demora no afecta. Es un cambio en `GoldRepository`.
-
-### Concurrencia
-
-El caché no está protegido para uso simultáneo. FastAPI atiende las rutas síncronas en varios hilos, por lo que hace falta un bloqueo alrededor del caché y una única instancia del repositorio por proceso.
-
-### Traducción de errores
+## Errores
 
 | Excepción | Respuesta |
 | --- | --- |
 | `GoldEntityNotFoundError` | 404 |
 | Validación de parámetros en el servidor | 422 |
-| `RuntimeError` de `pipeline_freshness`, o fallo al leer Delta/R2 | 503 |
+| `GoldDataUnavailableError`: falla la lectura o Gold no está publicada | 503 |
 | Cualquier otra, incluido `ValueError` | 500 |
 
-`ValueError` no puede traducirse siempre a 422: el repositorio también lo usa para inconsistencias de datos, y los errores de validación de Pydantic son un tipo de `ValueError`. Por eso el servidor debe validar antes de llamar al repositorio, incluida la comparación entre `date_from` y `date_to`.
-
-### Diferencias con el repositorio
-
-Dos comportamientos documentados no existen todavía y los debe agregar el servidor:
-
-- **Competición inexistente:** el repositorio devuelve una lista vacía. Las rutas `/competitions/{code}/...` deben comprobar el código con `list_competitions` y responder 404.
-- **`standing_type=ALL`:** debe traducirse a `standing_type=None`.
+`ValueError` no se traduce a 422 porque el repositorio también lo usa para inconsistencias de datos, y los errores de validación de Pydantic son un tipo de `ValueError`. Por eso el servidor valida todo antes de llamar al repositorio. El detalle de los errores 500 y 503 queda solo en los logs.
 
 ## Decisiones
 
 | Decisión | Motivo |
 | --- | --- |
-| FastAPI con Uvicorn | Usa los modelos Pydantic que ya existen y genera Swagger UI. Hay que agregarlos a `requirements.txt` |
-| Solo lectura | El pipeline es el único que escribe en Gold |
+| FastAPI con Uvicorn | Usa los modelos Pydantic del proyecto y genera Swagger UI |
+| Solo lectura, con clave propia | El pipeline es el único que escribe en Gold |
+| Variables de entorno en el despliegue | `config.conf` no se versiona y contiene las claves de escritura |
 | Prefijo `/v1` | Permite cambiar el contrato sin romper a los clientes existentes |
 | Datos oficiales y calculados separados | Pueden diferir por momentos; el cliente debe saber cuál está usando |
 | 404 para una competición de la ruta, lista vacía para un filtro | Distingue un recurso que no existe de una búsqueda sin resultados |
-| Sin paginación en v1 | Son 524 partidos por temporada; alcanza con filtros y compresión gzip |
+| Sin paginación en v1 | Son 524 partidos por temporada; alcanza con filtros y gzip |
 | No exponer `dq_results` ni `standings_reconciliation` | Son controles internos del pipeline |
 
-### Por confirmar
+### Pendientes
 
-| Tema | Propuesta |
-| --- | --- |
-| Autenticación | Sin autenticación mientras sea local. Antes de publicarla, definir una clave de acceso y un límite de solicitudes |
-| Despliegue | Empezar en local; elegir el servicio cuando el servidor funcione |
-| Uso público de los datos | Revisar las condiciones de football-data.org antes de abrir la API a terceros |
+- **Autenticación y límite de solicitudes:** definirlos antes de difundir la URL.
+- **Uso público de los datos:** revisar las condiciones de football-data.org.
 
-## Plan
+## Pruebas
 
-1. **Servidor base:** dependencias, aplicación, `/health`, formato de errores y `/competitions`.
-2. **Resto de los endpoints**, con validación de parámetros.
-3. **Rendimiento:** revisión de versiones por minuto, bloqueo del caché y gzip.
-4. **Verificación:** pruebas y comparación del OpenAPI generado con [openapi.yaml](openapi.yaml).
-5. **Despliegue**, una vez confirmados los temas pendientes.
+- `tests/test_gold_api_contract.py`: modelos, `as_of`, credenciales separadas, caché y ausencia de campos internos.
+- `tests/test_api_http.py`: rutas, parámetros, errores, variables de entorno, caché con varios hilos y coincidencia entre [openapi.yaml](openapi.yaml) y el servidor.
 
-## Pruebas previstas
-
-`tests/test_gold_api_contract.py` ya cubre el repositorio: modelos, `as_of`, credenciales separadas, caché y ausencia de campos internos. Para el servidor faltan, con un repositorio simulado y sin acceso a R2:
-
-- Cada ruta responde 200 y pasa los parámetros correctos al repositorio.
-- Equipo, partido y competición inexistentes responden 404.
-- Fechas, números y `standing_type` inválidos responden 422, igual que un rango de fechas invertido.
-- Un fallo de almacenamiento responde 503 y uno interno 500, sin filtrar detalles.
-- `standing_type=ALL` devuelve los tres tipos.
-- Solicitudes simultáneas no corrompen el caché.
-- El esquema generado coincide con `openapi.yaml`.
-
-Cuando el servidor exista, FastAPI pasará a generar el contrato y `openapi.yaml` deberá actualizarse desde ahí.
+Ninguna accede a R2. Si se agrega o cambia un endpoint sin actualizar `openapi.yaml`, la prueba del contrato falla.

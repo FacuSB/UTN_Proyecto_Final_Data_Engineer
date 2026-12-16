@@ -1,9 +1,12 @@
 import configparser
+import os
+import threading
+import time
 from collections import OrderedDict
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Optional, Sequence, TypeVar
-from urllib.parse import quote
+from typing import Any, Mapping, Optional, Sequence, TypeVar
+from urllib.parse import quote, urlsplit
 
 import pandas as pd
 from deltalake import DeltaTable
@@ -101,11 +104,23 @@ TABLE_COLUMNS: dict[str, tuple[str, ...]] = {
     ),
 }
 
-FRESHNESS_VERSION_COLUMNS: tuple[str, ...] = ("dataset", "delta_version")
+# Variables de entorno para desplegar la API sin config.conf.
+ENV_VARIABLES = {
+    "endpoint_url": "GOLD_API_ENDPOINT_URL",
+    "bucket": "GOLD_API_BUCKET",
+    "root_prefix": "GOLD_API_ROOT_PREFIX",
+    "access_key": "GOLD_API_ACCESS_KEY",
+    "secret_key": "GOLD_API_SECRET_KEY",
+    "season": "GOLD_API_SEASON",
+}
 
 
 class GoldEntityNotFoundError(LookupError):
     pass
+
+
+class GoldDataUnavailableError(RuntimeError):
+    """No se puede leer Gold o sus tablas todavia no estan publicadas."""
 
 
 class GoldRepository:
@@ -116,6 +131,7 @@ class GoldRepository:
         storage_options: dict[str, str],
         default_season: int,
         cache_limit: int = 12,
+        version_check_seconds: float = 0,
     ) -> None:
         self._bucket = bucket.strip()
         self._root_prefix = root_prefix.strip().strip("/")
@@ -128,10 +144,74 @@ class GoldRepository:
             tuple[str, tuple[str, ...]], pd.DataFrame
         ] = OrderedDict()
         self._cache_signature: Optional[tuple[tuple[str, int], ...]] = None
+        # Con 0 se consultan las versiones en cada lectura.
+        self._version_check_seconds = float(version_check_seconds)
+        self._freshness: Optional[pd.DataFrame] = None
+        self._freshness_checked_at = 0.0
+        self._lock = threading.RLock()
+
+    @staticmethod
+    def _build_storage_options(
+        endpoint_url: str, access_key: str, secret_key: str
+    ) -> dict[str, str]:
+        return {
+            "AWS_ENDPOINT_URL": endpoint_url,
+            "AWS_ACCESS_KEY_ID": access_key,
+            "AWS_SECRET_ACCESS_KEY": secret_key,
+            "AWS_REGION": "us-east-1",
+            "AWS_ALLOW_HTTP": str(endpoint_url.lower().startswith("http://")).lower(),
+            "AWS_VIRTUAL_HOSTED_STYLE_REQUEST": "false",
+        }
+
+    @classmethod
+    def from_env(
+        cls,
+        environ: Optional[Mapping[str, str]] = None,
+        cache_limit: int = 12,
+        version_check_seconds: float = 0,
+    ) -> "GoldRepository":
+        source = os.environ if environ is None else environ
+        values = {
+            key: source.get(variable, "").strip()
+            for key, variable in ENV_VARIABLES.items()
+        }
+        missing = [
+            variable
+            for key, variable in ENV_VARIABLES.items()
+            if key != "root_prefix" and not values[key]
+        ]
+        if missing:
+            raise ValueError(f"Faltan variables de entorno: {', '.join(missing)}.")
+        endpoint = urlsplit(values["endpoint_url"])
+        if endpoint.scheme.lower() not in {"http", "https"} or not endpoint.netloc:
+            raise ValueError(
+                "GOLD_API_ENDPOINT_URL debe comenzar con http:// o https://."
+            )
+        if endpoint.path.strip("/") or endpoint.query or endpoint.fragment:
+            raise ValueError(
+                "GOLD_API_ENDPOINT_URL no debe incluir el bucket ni otra ruta."
+            )
+        if not values["season"].isdecimal():
+            raise ValueError("GOLD_API_SEASON debe ser un año, por ejemplo 2026.")
+        return cls(
+            bucket=values["bucket"],
+            root_prefix=values["root_prefix"],
+            storage_options=cls._build_storage_options(
+                values["endpoint_url"].rstrip("/"),
+                values["access_key"],
+                values["secret_key"],
+            ),
+            default_season=int(values["season"]),
+            cache_limit=cache_limit,
+            version_check_seconds=version_check_seconds,
+        )
 
     @classmethod
     def from_config(
-        cls, config_path: Optional[Path] = None, cache_limit: int = 12
+        cls,
+        config_path: Optional[Path] = None,
+        cache_limit: int = 12,
+        version_check_seconds: float = 0,
     ) -> "GoldRepository":
         if config_path is None:
             config_path = (
@@ -166,20 +246,15 @@ class GoldRepository:
         if secure != endpoint_url.lower().startswith("https://"):
             raise ValueError("minio.secure debe coincidir con el esquema del endpoint.")
 
-        storage_options = {
-            "AWS_ENDPOINT_URL": endpoint_url,
-            "AWS_ACCESS_KEY_ID": access_key,
-            "AWS_SECRET_ACCESS_KEY": secret_key,
-            "AWS_REGION": "us-east-1",
-            "AWS_ALLOW_HTTP": str(endpoint_url.lower().startswith("http://")).lower(),
-            "AWS_VIRTUAL_HOSTED_STYLE_REQUEST": "false",
-        }
         return cls(
             bucket=bucket,
             root_prefix=root_prefix,
-            storage_options=storage_options,
+            storage_options=cls._build_storage_options(
+                endpoint_url, access_key, secret_key
+            ),
             default_season=config["pipeline"].getint("season"),
             cache_limit=cache_limit,
+            version_check_seconds=version_check_seconds,
         )
 
     def _table_uri(self, table_name: str) -> str:
@@ -195,13 +270,24 @@ class GoldRepository:
         self, table_name: str, columns: Sequence[str]
     ) -> pd.DataFrame:
         table_uri = self._table_uri(table_name)
-        return DeltaTable(
-            table_uri, storage_options=self._storage_options
-        ).to_pandas(columns=list(columns), engine="datafusion")
+        try:
+            return DeltaTable(
+                table_uri, storage_options=self._storage_options
+            ).to_pandas(columns=list(columns), engine="datafusion")
+        except Exception as error:
+            raise GoldDataUnavailableError(
+                f"No se pudo leer la tabla Gold {table_name}."
+            ) from error
 
     def _refresh_cache_if_changed(self) -> None:
+        if (
+            self._freshness is not None
+            and time.monotonic() - self._freshness_checked_at
+            < self._version_check_seconds
+        ):
+            return
         freshness = self._load_frame(
-            "pipeline_freshness", FRESHNESS_VERSION_COLUMNS
+            "pipeline_freshness", TABLE_COLUMNS["pipeline_freshness"]
         )
         versions = {
             str(row.dataset): (
@@ -212,7 +298,7 @@ class GoldRepository:
         expected_tables = set(TABLE_COLUMNS) - {"pipeline_freshness"}
         missing_tables = expected_tables - set(versions)
         if missing_tables:
-            raise RuntimeError(
+            raise GoldDataUnavailableError(
                 "pipeline_freshness no informa versiones Delta para "
                 f"{sorted(missing_tables)}."
             )
@@ -222,7 +308,7 @@ class GoldRepository:
             if versions[table_name] is None
         )
         if unversioned_tables:
-            raise RuntimeError(
+            raise GoldDataUnavailableError(
                 "pipeline_freshness informa tablas Gold sin version Delta: "
                 f"{unversioned_tables}."
             )
@@ -236,6 +322,8 @@ class GoldRepository:
         if signature != self._cache_signature:
             self._cache.clear()
             self._cache_signature = signature
+        self._freshness = freshness
+        self._freshness_checked_at = time.monotonic()
 
     def _read_frame(
         self, table_name: str, columns: Optional[Sequence[str]] = None
@@ -244,18 +332,20 @@ class GoldRepository:
         allowed_columns = set(TABLE_COLUMNS[table_name])
         if not set(selected_columns).issubset(allowed_columns):
             raise ValueError(f"Proyeccion invalida para la tabla {table_name}.")
-        self._refresh_cache_if_changed()
-        if table_name == "pipeline_freshness":
-            return self._load_frame(table_name, selected_columns)
-        key = (table_name, selected_columns)
-        if key in self._cache:
-            self._cache.move_to_end(key)
-            return self._cache[key].copy(deep=True)
-        frame = self._load_frame(table_name, selected_columns)
-        self._cache[key] = frame
-        while len(self._cache) > self._cache_limit:
-            self._cache.popitem(last=False)
-        return frame.copy(deep=True)
+        # El servidor HTTP atiende en varios hilos y comparte este cache.
+        with self._lock:
+            self._refresh_cache_if_changed()
+            if table_name == "pipeline_freshness":
+                return self._freshness.loc[:, list(selected_columns)].copy(deep=True)
+            key = (table_name, selected_columns)
+            if key in self._cache:
+                self._cache.move_to_end(key)
+                return self._cache[key].copy(deep=True)
+            frame = self._load_frame(table_name, selected_columns)
+            self._cache[key] = frame
+            while len(self._cache) > self._cache_limit:
+                self._cache.popitem(last=False)
+            return frame.copy(deep=True)
 
     @staticmethod
     def _normalize_code(competition_code: str) -> str:

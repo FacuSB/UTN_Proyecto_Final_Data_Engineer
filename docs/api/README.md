@@ -2,7 +2,7 @@
 
 API HTTP de solo lectura para consultar competiciones, equipos, partidos, estadísticas, posiciones y goleadores de la Premier League (`PL`) y la Champions League (`CL`), temporada 2026-27. Los datos salen de las tablas Gold que publica el pipeline; la API nunca llama a football-data.org ni lee Bronze o Silver.
 
-> **Estado: diseño.** Ya existen el repositorio de lectura (`api/gold_repository.py`) y los modelos de respuesta (`api/models.py`). El servidor HTTP todavía no está implementado: las URLs de esta documentación no responden aún.
+> **Estado:** el servidor está implementado y funciona en local. Está preparado para Render, pero todavía no se publicó.
 
 ## Documentos
 
@@ -11,11 +11,12 @@ API HTTP de solo lectura para consultar competiciones, equipos, partidos, estad�
 | [endpoints.md](endpoints.md) | Parámetros, respuestas y ejemplos de cada endpoint |
 | [modelos.md](modelos.md) | Significado, tipo y nulabilidad de cada campo |
 | [openapi.yaml](openapi.yaml) | Contrato OpenAPI 3.1, para Swagger UI, Postman o generar clientes |
-| [implementacion.md](implementacion.md) | Arquitectura, configuración, decisiones y plan del servidor |
+| [despliegue.md](despliegue.md) | Cómo ejecutarla en la PC y publicarla en Render |
+| [implementacion.md](implementacion.md) | Arquitectura, caché, errores y decisiones |
 
 ## Endpoints
 
-URL base prevista en desarrollo: `http://localhost:8000/v1`. Todos los endpoints usan `GET` y devuelven JSON.
+URL base en desarrollo: `http://localhost:8000/v1`. Todos los endpoints usan `GET` y devuelven JSON.
 
 | Ruta | Devuelve | `source` |
 | --- | --- | --- |
@@ -29,7 +30,7 @@ URL base prevista en desarrollo: `http://localhost:8000/v1`. Todos los endpoints
 | `/competitions/{code}/scorers` | Goleadores oficiales | `official` |
 | `/meta/freshness` | Última actualización de cada tabla Gold | `gold` |
 
-Además, `/health` (sin `/v1`) indica si el servidor está en pie, sin consultar el almacenamiento.
+Además, `/health` (sin `/v1`) indica si el servidor está en pie, sin consultar el almacenamiento, y `/docs` permite probar los endpoints desde el navegador.
 
 Ejemplo, los partidos terminados de la Premier League:
 
@@ -72,7 +73,7 @@ En `standings` y `scorers`, un `data_as_of` de hace varios días no significa qu
 ### Temporada y códigos
 
 - `season` es el año de inicio: `2026` es la temporada 2026-27. Si se omite, se usa la configurada en el pipeline.
-- Los códigos de competición y los valores de `status` y `stage` no distinguen mayúsculas de minúsculas.
+- `standing_type` va en mayúsculas. Los códigos de competición y los valores de `status` y `stage` no distinguen mayúsculas de minúsculas.
 
 ### Nulos y listas vacías
 
