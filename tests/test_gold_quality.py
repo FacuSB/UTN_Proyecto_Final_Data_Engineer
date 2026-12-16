@@ -6,6 +6,7 @@ from utils.gold import (
     GOLD_FRESHNESS_SOURCES,
     build_gold_dq_results,
     build_pipeline_freshness,
+    last_successful_ingestion,
 )
 
 
@@ -41,6 +42,44 @@ class GoldQualityTests(unittest.TestCase):
         self.assertEqual(results.loc["freshness_fail:teams", "status"], "OK")
         self.assertEqual(results.loc["freshness_warn:scorers", "status"], "WARN")
         self.assertEqual(results.loc["freshness_fail:scorers", "status"], "FAIL")
+
+    def test_recent_ingestion_without_changes_keeps_entities_fresh(self):
+        now = pd.Timestamp("2026-12-18T12:00:00Z")
+        frames = source_frames(now)
+        old = now - pd.Timedelta(hours=72)
+        frames["teams"]["ingested_at_utc"] = old
+        frames["matches"]["ingested_at_utc"] = old
+        frames["scorers"]["last_seen_utc"] = old
+
+        def statuses(hours_since_ingestion):
+            return build_gold_dq_results(
+                {}, frames, "run", checked_at_utc=now,
+                last_ingestion_utc=now - pd.Timedelta(hours=hours_since_ingestion),
+            ).set_index("check_name")["status"]
+
+        recent, stopped = statuses(1), statuses(30)
+        for source_name in ("teams", "matches"):
+            self.assertEqual(recent[f"freshness_fail:{source_name}"], "OK")
+            self.assertEqual(stopped[f"freshness_fail:{source_name}"], "FAIL")
+        self.assertEqual(recent["freshness_fail:scorers"], "FAIL")
+
+    def test_last_successful_ingestion_respects_status_and_scope(self):
+        runs = pd.DataFrame(
+            [
+                ("success", "2026", '["CL", "PL"]', "2026-12-16T10:00:00+00:00"),
+                ("success", "2026", '["CL", "PL"]', "2026-12-16T22:00:00+00:00"),
+                ("failed", "2026", '["CL", "PL"]', "2026-12-17T10:00:00+00:00"),
+                ("success", "2025", '["CL", "PL"]', "2026-12-17T10:00:00+00:00"),
+                ("success", "2026", '["PL"]', "2026-12-17T10:00:00+00:00"),
+            ],
+            columns=["status", "season", "competitions_json", "completed_at_utc"],
+        )
+
+        self.assertEqual(
+            last_successful_ingestion(runs, ["PL", "CL"], 2026),
+            pd.Timestamp("2026-12-16T22:00:00Z"),
+        )
+        self.assertIsNone(last_successful_ingestion(runs.iloc[:0], ["PL", "CL"], 2026))
 
     def test_reconciliation_mismatch_fails_only_when_consecutive(self):
         now = pd.Timestamp("2026-12-10T12:00:00Z")

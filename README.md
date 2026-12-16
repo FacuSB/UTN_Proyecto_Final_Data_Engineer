@@ -114,7 +114,7 @@ El entorno local con Docker Compose está en la rama `docker-compose`.
 - `flows/`: flows Prefect para orquestar la ingesta y transformación.
 - `notebooks/`: exploraciones y tareas interactivas del proyecto.
 - `utils/`: conexión al data lake y transformaciones compartidas de Silver y Gold.
-- `tests/`: suite de 52 tests unitarios (`.\.venv\Scripts\python.exe -m unittest discover -s tests -v`).
+- `tests/`: suite de 54 tests unitarios (`.\.venv\Scripts\python.exe -m unittest discover -s tests -v`).
 - `DOCUMENTACION_PROYECTO.md`: documentación integral de arquitectura, capas, DQ, Prefect y consumo.
 - `requirements.txt`: dependencias de Python.
 
@@ -343,6 +343,8 @@ Un `WARN` queda registrado y no detiene nada. Con un `FAIL`:
 3. **No se actualizan** las dimensiones, los partidos, las estadísticas ni las tablas `latest`: los consumidores siguen viendo la última versión correcta.
 4. Los checkpoints de Gold no avanzan y `pipeline_freshness` mantiene la fecha de la última corrida exitosa.
 5. La corrida termina con error en Prefect.
+
+La antigüedad de equipos y partidos se mide desde la última ingesta exitosa, no desde el último cambio: que la API no tenga novedades no significa que los datos estén desactualizados.
 
 La diferencia con las posiciones oficiales se tolera una vez porque la API puede publicar un resultado antes de actualizar la tabla.
 

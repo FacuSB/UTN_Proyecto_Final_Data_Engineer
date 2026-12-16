@@ -1325,6 +1325,21 @@ def _previous_consecutive_mismatch_runs(previous_results, run_id, check_name):
     return consecutive
 
 
+def last_successful_ingestion(ingestion_runs, competitions, season):
+    """Fecha de la última ingesta Bronze exitosa para el alcance configurado."""
+    if ingestion_runs is None or ingestion_runs.empty:
+        return None
+    in_scope = (
+        ingestion_runs["status"].eq("success")
+        & ingestion_runs["season"].astype(str).eq(str(season))
+        & ingestion_runs["competitions_json"].eq(json.dumps(sorted(competitions)))
+    )
+    completed = pd.to_datetime(
+        ingestion_runs.loc[in_scope, "completed_at_utc"], utc=True, errors="raise"
+    ).dropna()
+    return None if completed.empty else completed.max()
+
+
 def build_gold_dq_results(
     tables,
     source_frames,
@@ -1336,6 +1351,7 @@ def build_gold_dq_results(
     volume_expectations=None,
     volume_check_severity="WARN",
     persist_mismatch_after_runs=2,
+    last_ingestion_utc=None,
 ):
     checked_at = _utc_timestamp(checked_at_utc)
     run_id = str(run_id).strip()
@@ -1446,6 +1462,11 @@ def build_gold_dq_results(
         "standings": "last_seen_utc",
         "scorers": "last_seen_utc",
     }
+    # En equipos y partidos, ingested_at_utc solo avanza si cambia el contenido.
+    # Una ingesta exitosa sin novedades también confirma que están al día.
+    last_ingestion = (
+        None if last_ingestion_utc is None else _utc_timestamp(last_ingestion_utc)
+    )
     for source_name, timestamp_column in freshness_fields.items():
         frame = source_frames.get(source_name)
         if frame is None or frame.empty or timestamp_column not in frame.columns:
@@ -1470,12 +1491,16 @@ def build_gold_dq_results(
             latest_source_time = None
         else:
             latest_source_time = source_times.max()
+            reference_time = latest_source_time
+            if last_ingestion is not None and source_name in ("teams", "matches"):
+                reference_time = max(latest_source_time, last_ingestion)
             age_hours = max(
                 0.0,
-                (checked_at - latest_source_time).total_seconds() / 3600,
+                (checked_at - reference_time).total_seconds() / 3600,
             )
         detail = {
             "max_source_timestamp_utc": latest_source_time,
+            "last_successful_ingestion_utc": last_ingestion,
             "age_hours": age_hours,
             "warn_after_hours": freshness_warn_hours,
             "fail_after_hours": freshness_fail_hours,

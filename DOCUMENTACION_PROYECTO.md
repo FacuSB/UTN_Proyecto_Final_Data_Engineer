@@ -201,7 +201,7 @@ Si una etapa falla, las siguientes no se ejecutan. Está configurado con un cron
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
-Cubre 52 casos de prueba sobre: snapshots Silver, modelo base Gold, estadísticas calculadas, snapshots oficiales y conciliación, reglas DQ/frescura, orquestación Prefect y contrato de `GoldRepository`.
+Cubre 54 casos de prueba sobre: snapshots Silver, modelo base Gold, estadísticas calculadas, snapshots oficiales y conciliación, reglas DQ/frescura, orquestación Prefect y contrato de `GoldRepository`.
 
 ### Ejecutar el pipeline en la nube
 
