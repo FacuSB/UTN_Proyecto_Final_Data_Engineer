@@ -3,16 +3,18 @@
 Uso local: uvicorn api.main:app --reload
 """
 
+import hmac
 import logging
 import os
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal, Optional
 
-from fastapi import APIRouter, Depends, FastAPI, Path, Query, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Path, Query, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -41,12 +43,15 @@ logger = logging.getLogger("uvicorn.error")
 VERSION_CHECK_SECONDS = 60
 MIN_YEAR, MAX_YEAR = 1900, 2100
 MAX_ID = 2**63 - 1
+TOKEN_VARIABLE = "GOLD_API_TOKEN"
+MIN_TOKEN_LENGTH = 32
 
 
 class ErrorDetail(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     code: Literal[
+        "unauthorized",
         "not_found",
         "method_not_allowed",
         "invalid_parameter",
@@ -115,9 +120,51 @@ AsOf = Annotated[
 ]
 
 
+def uses_environment() -> bool:
+    """Indica si la conexion viene de variables GOLD_API_*, como en Render."""
+    return any(os.environ.get(variable) for variable in ENV_VARIABLES.values())
+
+
+def load_token() -> Optional[str]:
+    """Lee el token; solo es opcional al usar config.conf en la PC."""
+    token = os.environ.get(TOKEN_VARIABLE, "").strip()
+    if not token:
+        if uses_environment():
+            raise ValueError(f"Falta la variable de entorno {TOKEN_VARIABLE}.")
+        logger.warning("%s no está definida: la API no pide token.", TOKEN_VARIABLE)
+        return None
+    if len(token) < MIN_TOKEN_LENGTH:
+        raise ValueError(
+            f"{TOKEN_VARIABLE} debe tener al menos {MIN_TOKEN_LENGTH} caracteres."
+        )
+    return token
+
+
+bearer = HTTPBearer(
+    scheme_name="ApiToken",
+    description="Token de acceso de la API.",
+    auto_error=False,
+)
+
+
+def require_token(
+    request: Request,
+    credentials: Annotated[
+        Optional[HTTPAuthorizationCredentials], Depends(bearer)
+    ],
+) -> None:
+    expected = request.app.state.token
+    if expected is None:
+        return
+    received = credentials.credentials if credentials else ""
+    # compare_digest evita deducir el token midiendo el tiempo de respuesta.
+    if not hmac.compare_digest(received.encode("utf-8"), expected.encode("utf-8")):
+        raise HTTPException(401, headers={"WWW-Authenticate": "Bearer"})
+
+
 def load_repository() -> GoldRepository:
     """Usa las variables GOLD_API_* si hay alguna; si no, config/config.conf."""
-    if any(os.environ.get(variable) for variable in ENV_VARIABLES.values()):
+    if uses_environment():
         return GoldRepository.from_env(version_check_seconds=VERSION_CHECK_SECONDS)
     return GoldRepository.from_config(version_check_seconds=VERSION_CHECK_SECONDS)
 
@@ -164,7 +211,12 @@ NOT_FOUND = {
 
 router = APIRouter(
     prefix="/v1",
+    dependencies=[Depends(require_token)],
     responses={
+        401: {
+            "model": ErrorResponse,
+            "description": "Falta el token o es incorrecto.",
+        },
         500: {"model": ErrorResponse, "description": "Error inesperado."},
         503: {
             "model": ErrorResponse,
@@ -389,6 +441,10 @@ def _handle_validation(request: Request, error: RequestValidationError):
 
 def _handle_http(request: Request, error: StarletteHTTPException):
     headers = dict(error.headers) if error.headers else None
+    if error.status_code == 401:
+        return _error(
+            401, "unauthorized", "Falta el token o es incorrecto.", headers
+        )
     if error.status_code == 404:
         return _error(404, "not_found", "No existe la ruta solicitada.", headers)
     if error.status_code == 405:
@@ -403,10 +459,19 @@ def _handle_unexpected(request: Request, error: Exception):
     return _error(500, "internal_error", "Error inesperado.")
 
 
-def create_app(repository: Optional[GoldRepository] = None) -> FastAPI:
+def create_app(
+    repository: Optional[GoldRepository] = None, token: Optional[str] = None
+) -> FastAPI:
+    """Con un repositorio inyectado (tests) usa el token recibido."""
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.repository = load_repository() if repository is None else repository
+        if repository is None:
+            app.state.token = load_token()
+            app.state.repository = load_repository()
+        else:
+            app.state.token = token
+            app.state.repository = repository
         yield
 
     app = FastAPI(

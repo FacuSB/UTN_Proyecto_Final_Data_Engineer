@@ -8,7 +8,7 @@ El proyecto utiliza una arquitectura medallion:
 - **Silver:** normalizar, limpiar y validar los datos.
 - **Gold:** preparar tablas y métricas para análisis y visualizaciones.
 
-> **Estado actual:** el repositorio incluye notebooks de ingesta Bronze, cargas Silver completas e incrementales, exploración de Bronze/Silver/Gold, un flow Prefect para Bronze → Silver → Gold, cargas Gold base completa e incremental, estadísticas calculadas, snapshots oficiales y conciliación. También incluye un repositorio Gold de solo lectura y contratos Pydantic; un servidor HTTP con FastAPI expone esos datos ([documentación de la API](docs/api/README.md)); todavía no está publicado.
+> **Estado actual:** el repositorio incluye notebooks de ingesta Bronze, cargas Silver completas e incrementales, exploración de Bronze/Silver/Gold, un flow Prefect para Bronze → Silver → Gold, cargas Gold base completa e incremental, estadísticas calculadas, snapshots oficiales y conciliación. También incluye un repositorio Gold de solo lectura y contratos Pydantic; un servidor HTTP con FastAPI expone esos datos ([documentación de la API](docs/api/README.md)), está publicado en Render y pide un token.
 
 ## Alcance del proyecto
 
@@ -126,7 +126,7 @@ El entorno local con Docker Compose está en la rama `docker-compose`.
 - `flows/`: flows Prefect para orquestar la ingesta y transformación.
 - `notebooks/`: exploraciones y tareas interactivas del proyecto.
 - `utils/`: conexión al data lake y transformaciones compartidas de Silver y Gold.
-- `tests/`: suite de 67 tests unitarios (`.\.venv\Scripts\python.exe -m unittest discover -s tests -v`).
+- `tests/`: suite de 72 tests unitarios (`.\.venv\Scripts\python.exe -m unittest discover -s tests -v`).
 - `DOCUMENTACION_PROYECTO.md`: documentación integral de arquitectura, capas, DQ, Prefect y consumo.
 - `requirements.txt`: dependencias de Python del proyecto completo.
 - `requirements-api.txt` y `render.yaml`: dependencias mínimas y configuración para publicar la API en Render.
@@ -372,6 +372,6 @@ La configuración de Delta Lake que se usa aquí no coordina escrituras simultá
 3. Incorporar snapshots oficiales, `latest` y conciliación. **Completado:** las instantáneas oficiales pasan controles antes de publicar `latest`.
 4. Incorporar freshness/DQ y conectar Bronze → Silver → Gold a Prefect. **Completado:** las corridas incrementales evalúan DQ/frescura y no publican `*_latest` al fallar controles.
 5. Crear el repositorio de lectura y el contrato de la API. **Completado:** repositorio Gold de solo lectura y modelos Pydantic.
-6. Implementar el servidor HTTP. **Completado:** [API con FastAPI](docs/api/README.md), preparada para Render; publicación pendiente.
+6. Implementar el servidor HTTP. **Completado:** [API con FastAPI](docs/api/README.md), publicada en Render.
 
 La API documenta filtros `dateFrom` y `dateTo` para las consultas de partidos, pero no un filtro de lista por `lastUpdated`. Por eso la ingesta diaria vuelve a consultar la ventana de fechas configurada, compara el contenido por ID y requiere reconciliaciones full periódicas para detectar cambios anteriores a esa ventana.

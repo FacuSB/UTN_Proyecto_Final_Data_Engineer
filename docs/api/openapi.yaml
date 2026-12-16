@@ -6,7 +6,8 @@ info:
 servers:
 - url: http://localhost:8000/v1
   description: Desarrollo local
-security: []
+security:
+- ApiToken: []
 tags:
 - name: Competiciones
 - name: Equipos
@@ -54,6 +55,8 @@ paths:
                   area_code: ENG
                   area_name: England
                   format: REGULAR_SEASON
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '422':
           $ref: '#/components/responses/InvalidParameter'
         '500':
@@ -76,6 +79,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TeamsResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '422':
           $ref: '#/components/responses/InvalidParameter'
         '500':
@@ -130,6 +135,8 @@ paths:
                   competition_codes:
                   - CL
                   - PL
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
@@ -174,6 +181,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/MatchesResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '422':
           $ref: '#/components/responses/InvalidParameter'
         '500':
@@ -240,6 +249,8 @@ paths:
                   phase_scope: LEAGUE
                   result_1x2: HOME_WIN
                   is_finished: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
@@ -296,6 +307,8 @@ paths:
                   source: calculated
                   computed_from_max_source_update: '2026-12-15T00:20:32Z'
                   computed_at: '2026-12-16T17:34:03.393234Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
@@ -370,6 +383,8 @@ paths:
                   source: official
                   first_seen_utc: '2026-12-16T16:42:13.724870Z'
                   last_seen_utc: '2026-12-16T17:13:31.360076Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
@@ -416,6 +431,8 @@ paths:
                   source: official
                   first_seen_utc: '2026-12-16T16:42:19.494699Z'
                   last_seen_utc: '2026-12-16T17:13:36.409046Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
@@ -445,6 +462,8 @@ paths:
                   last_successful_run_utc: '2026-12-16T17:34:03.393234Z'
                   source_data_as_of: '2026-12-16T16:42:56.165847Z'
                   row_count: 524
+        '401':
+          $ref: '#/components/responses/Unauthorized'
         '500':
           $ref: '#/components/responses/InternalError'
         '503':
@@ -464,6 +483,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HealthResponse'
+      security: []
 components:
   parameters:
     Season:
@@ -524,6 +544,17 @@ components:
             $ref: '#/components/schemas/ErrorResponse'
     DataUnavailable:
       description: No se pueden leer los datos Gold.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    Unauthorized:
+      description: Falta el token o es incorrecto.
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+            const: Bearer
       content:
         application/json:
           schema:
@@ -1468,6 +1499,7 @@ components:
             code:
               type: string
               enum:
+              - unauthorized
               - not_found
               - method_not_allowed
               - invalid_parameter
@@ -1484,3 +1516,8 @@ components:
         status:
           type: string
           const: ok
+  securitySchemes:
+    ApiToken:
+      type: http
+      scheme: bearer
+      description: Token de acceso de la API.

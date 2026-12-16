@@ -199,7 +199,7 @@ Si una etapa falla, las siguientes no se ejecutan. Está configurado con un cron
   - Soporta consultas históricas `as_of` en UTC sobre los snapshots oficiales.
   - Mantiene un caché LRU en memoria (hasta 12 proyecciones) que se invalida automáticamente cuando cambian las versiones Delta registradas en `pipeline_freshness`.
   - Con el servidor HTTP, las versiones se revisan como máximo una vez por minuto.
-- `api/main.py`: servidor HTTP con FastAPI. Los endpoints, el contrato OpenAPI y el despliegue en Render están en [docs/api](docs/api/README.md).
+- `api/main.py`: servidor HTTP con FastAPI, protegido con un token. Los endpoints, el contrato OpenAPI y el despliegue en Render están en [docs/api](docs/api/README.md).
 
 ---
 
@@ -209,7 +209,7 @@ Si una etapa falla, las siguientes no se ejecutan. Está configurado con un cron
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
-Cubre 67 casos de prueba sobre: snapshots Silver, modelo base Gold, estadísticas calculadas, snapshots oficiales y conciliación, reglas DQ/frescura, orquestación Prefect, contrato de `GoldRepository` y servidor HTTP.
+Cubre 72 casos de prueba sobre: snapshots Silver, modelo base Gold, estadísticas calculadas, snapshots oficiales y conciliación, reglas DQ/frescura, orquestación Prefect, contrato de `GoldRepository` y servidor HTTP.
 
 ### Ejecutar el pipeline en la nube
 

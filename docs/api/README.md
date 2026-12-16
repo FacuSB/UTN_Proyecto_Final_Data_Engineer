@@ -2,7 +2,7 @@
 
 API HTTP de solo lectura para consultar competiciones, equipos, partidos, estadísticas, posiciones y goleadores de la Premier League (`PL`) y la Champions League (`CL`), temporada 2026-27. Los datos salen de las tablas Gold que publica el pipeline; la API nunca llama a football-data.org ni lee Bronze o Silver.
 
-> **Estado:** el servidor está implementado y funciona en local. Está preparado para Render, pero todavía no se publicó.
+> **Estado:** implementada y publicada en Render.
 
 ## Documentos
 
@@ -35,8 +35,37 @@ Además, `/health` (sin `/v1`) indica si el servidor está en pie, sin consultar
 Ejemplo, los partidos terminados de la Premier League:
 
 ```bash
-curl "http://localhost:8000/v1/matches?competition_code=PL&status=FINISHED"
+curl -H "Authorization: Bearer TU_TOKEN" "http://localhost:8000/v1/matches?competition_code=PL&status=FINISHED"
 ```
+
+## Autenticación
+
+Todas las rutas `/v1` piden un token, que se envía en el encabezado `Authorization`:
+
+```text
+Authorization: Bearer TU_TOKEN
+```
+
+- Sin token, o con uno incorrecto, la respuesta es `401`.
+- El token no se acepta como parámetro de la URL, porque quedaría guardado en historiales y logs.
+- `/health` y `/docs` son públicos. En `/docs`, el botón **Authorize** permite cargar el token para probar los endpoints.
+- En la PC, si no se define `GOLD_API_TOKEN`, la API no pide token.
+
+Desde Python:
+
+```python
+import requests
+
+respuesta = requests.get(
+    "http://localhost:8000/v1/competitions/PL/standings",
+    headers={"Authorization": "Bearer TU_TOKEN"},
+    timeout=90,
+)
+respuesta.raise_for_status()
+print(respuesta.json()["items"][0])
+```
+
+El token es único y compartido. No hay que incluirlo en el código ni en una página web pública, donde cualquiera podría verlo.
 
 ## Convenciones
 
@@ -92,6 +121,7 @@ Los campos sin dato se envían como `null`, no se omiten. Un filtro sin coincide
 
 | HTTP | `code` | Cuándo ocurre |
 | --- | --- | --- |
+| 401 | `unauthorized` | Falta el token o es incorrecto |
 | 404 | `not_found` | No existe el equipo o partido en esa temporada, la competición de la ruta o la ruta misma |
 | 405 | `method_not_allowed` | Se usó un método distinto de `GET` |
 | 422 | `invalid_parameter` | Un parámetro tiene formato inválido, o `date_from` es posterior a `date_to` |

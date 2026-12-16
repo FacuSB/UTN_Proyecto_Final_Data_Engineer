@@ -4,7 +4,7 @@ Referencia de cada endpoint. Las convenciones y los errores comunes están en [R
 
 > Los ejemplos de respuesta son datos reales de Gold, leídos el 16/12/2026. `// ...` marca elementos omitidos.
 
-Todas las rutas llevan el prefijo `/v1`. Todos los parámetros de consulta son opcionales. `season` (entero) está disponible en todos los endpoints salvo `/meta/freshness` y `/health`.
+Todas las rutas llevan el prefijo `/v1` y piden el token descripto en [Autenticación](README.md#autenticación); los ejemplos lo omiten para que sean más cortos. Todos los parámetros de consulta son opcionales. `season` (entero) está disponible en todos los endpoints salvo `/meta/freshness` y `/health`.
 
 ## GET /competitions
 
@@ -367,7 +367,7 @@ Para saber si el pipeline está corriendo, mirar `last_successful_run_utc`. `sou
 
 ## GET /health
 
-Responde `200` si el servidor está en pie. No lleva `/v1`, no consulta el almacenamiento y no informa si los datos están al día.
+Responde `200` si el servidor está en pie. No lleva `/v1` ni pide token, no consulta el almacenamiento y no informa si los datos están al día.
 
 ```json
 {"status": "ok"}

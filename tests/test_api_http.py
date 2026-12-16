@@ -16,7 +16,7 @@ from api.gold_repository import (
     GoldRepository,
     TABLE_COLUMNS,
 )
-from api.main import create_app, load_repository
+from api.main import create_app, load_repository, load_token
 
 ROOT = Path(__file__).resolve().parents[1]
 ENVIRON = {
@@ -168,6 +168,81 @@ class ApiHttpTests(unittest.TestCase):
         self.assertEqual(self.repository.method_calls, [])
 
 
+class TokenTests(unittest.TestCase):
+    TOKEN = "t" * 43
+
+    def setUp(self):
+        self.repository = fake_repository()
+        client = TestClient(create_app(self.repository, token=self.TOKEN))
+        self.client = client.__enter__()
+        self.addCleanup(client.__exit__, None, None, None)
+
+    def get(self, path, authorization=None):
+        headers = {} if authorization is None else {"Authorization": authorization}
+        return self.client.get(path, headers=headers)
+
+    def test_every_data_route_requires_the_token(self):
+        paths = [
+            path.replace("{code}", "PL").replace("{team_id}", "57").replace(
+                "{match_id}", "1"
+            )
+            for path in self.client.app.openapi()["paths"]
+            if path.startswith("/v1/")
+        ]
+        self.assertEqual(len(paths), 9)
+        for path in paths:
+            with self.subTest(path=path):
+                response = self.get(path)
+                self.assertEqual(response.status_code, 401)
+                self.assertEqual(response.json()["error"]["code"], "unauthorized")
+                self.assertEqual(response.headers["WWW-Authenticate"], "Bearer")
+                self.assertEqual(
+                    self.get(path, f"Bearer {self.TOKEN}").status_code, 200
+                )
+
+    def test_wrong_tokens_are_rejected_before_reading_gold(self):
+        for value in (
+            "", "Bearer", "Bearer ", "Bearer otro", f"Basic {self.TOKEN}",
+            self.TOKEN, f"Bearer {self.TOKEN}x", f"Bearer {self.TOKEN[:-1]}",
+            "Bearer \u00f1".encode("latin-1"),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(self.get("/v1/teams", value).status_code, 401)
+        self.assertEqual(self.get("/v1/teams?season=abc").status_code, 401)
+        self.assertEqual(
+            self.get(f"/v1/teams?token={self.TOKEN}").status_code, 401
+        )
+        self.assertEqual(self.repository.method_calls, [])
+
+    def test_health_and_docs_are_public(self):
+        for path in ("/health", "/docs", "/openapi.json"):
+            response = self.get(path)
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn(self.TOKEN, response.text)
+
+    def test_token_is_mandatory_when_deployed(self):
+        with patch.dict("os.environ", ENVIRON, clear=True):
+            with self.assertRaisesRegex(ValueError, "GOLD_API_TOKEN"):
+                load_token()
+            with self.assertRaises(ValueError):
+                with TestClient(create_app()):
+                    pass
+        with patch.dict(
+            "os.environ", {**ENVIRON, "GOLD_API_TOKEN": "corto"}, clear=True
+        ):
+            with self.assertRaises(ValueError) as error:
+                load_token()
+            self.assertNotIn("corto", str(error.exception))
+        with patch.dict(
+            "os.environ", {**ENVIRON, "GOLD_API_TOKEN": f" {self.TOKEN}\n"}, clear=True
+        ):
+            self.assertEqual(load_token(), self.TOKEN)
+
+    def test_token_is_optional_with_local_config(self):
+        with patch.dict("os.environ", {}, clear=True), patch("api.main.logger"):
+            self.assertIsNone(load_token())
+
+
 class OpenApiContractTests(unittest.TestCase):
     def test_documented_contract_matches_the_server(self):
         documented = yaml.safe_load(
@@ -199,10 +274,15 @@ class OpenApiContractTests(unittest.TestCase):
                     result[route, method] = (
                         operation["operationId"], parameters,
                         sorted(operation["responses"]), schema,
+                        operation.get("security", spec.get("security", [])),
                     )
             return result
 
         self.assertEqual(operations(documented, "/v1"), operations(generated, ""))
+        self.assertEqual(
+            set(documented["components"]["securitySchemes"]),
+            set(generated["components"]["securitySchemes"]),
+        )
         for name, schema in documented["components"]["schemas"].items():
             with self.subTest(schema=name):
                 other = generated["components"]["schemas"][name]
